@@ -1,0 +1,17 @@
+appId: com.aistudio.stilmody.admin
+productName: ADMIN-стиль-мода
+extraMetadata:
+  APP_MODE: admin
+directories:
+  output: .
+files:
+  - main.cjs
+  - package.json
+  - from: ../dist
+    to: ../dist
+  - from: ../assets/icon
+    to: ../assets/icon
+win:
+  target:
+    - portable
+  artifactName: ADMIN-стиль-мода.exe
