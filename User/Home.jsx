@@ -10,9 +10,9 @@ import {
   Store,
 } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
-import { APP_IMAGES, getCategoryImage, getProductImage } from '../src/shared/assets.js';
-import { FURNITURE_CATEGORIES, formatAmd } from '../src/shared/constants.js';
-import { localizedLabel, useT } from '../src/shared/i18n.js';
+import { APP_IMAGES, getProductImage } from '../src/shared/assets.js';
+import { formatAmd } from '../src/shared/constants.js';
+import { useT } from '../src/shared/i18n.js';
 
 export function UserHome({ onOpenProduct, onNavigate }) {
   const {
@@ -20,16 +20,13 @@ export function UserHome({ onOpenProduct, onNavigate }) {
     firebaseUser,
     isAdminUser,
     dataLoading,
-    catalogRequiresAuth,
     openAuthModal,
-    signInGoogle,
     addToCart,
     toggleFavorite,
     updateState,
   } = useStore();
   const t = useT(state.lang);
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('ALL');
   const [slideIdx, setSlideIdx] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -56,11 +53,14 @@ export function UserHome({ onOpenProduct, onNavigate }) {
 
   const currentSlide = activeSliders[slideIdx] || activeSliders[0];
 
+  const publishedProducts = useMemo(
+    () => state.products.filter((p) => p.published !== false),
+    [state.products]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.products.filter((p) => {
-      if (p.published === false) return false;
-      if (category !== 'ALL' && p.category !== category) return false;
+    return publishedProducts.filter((p) => {
       if (!q) return true;
       return (
         String(p.title || '').toLowerCase().includes(q) ||
@@ -69,7 +69,7 @@ export function UserHome({ onOpenProduct, onNavigate }) {
         String(p.frameMaterial || '').toLowerCase().includes(q)
       );
     });
-  }, [state.products, category, search]);
+  }, [publishedProducts, search]);
 
   const handleSlideCta = () => {
     if (!currentSlide) return;
@@ -81,95 +81,42 @@ export function UserHome({ onOpenProduct, onNavigate }) {
       else onNavigate('menu');
     } else if (currentSlide.ctaAction === 'EXTERNAL_URL' && currentSlide.ctaExternalUrl) {
       window.open(currentSlide.ctaExternalUrl, '_blank', 'noopener,noreferrer');
-    } else if (currentSlide.ctaAction === 'CATEGORY' && currentSlide.ctaCategory) {
-      setCategory(currentSlide.ctaCategory);
+    } else if (
+      currentSlide.ctaAction === 'CATEGORY' ||
+      currentSlide.ctaAction === 'CATALOG_DISCOUNTS' ||
+      currentSlide.ctaAction === 'CATALOG_ALL' ||
+      currentSlide.ctaAction === 'PICKUP_TODAY'
+    ) {
+      onNavigate('menu');
     } else if (currentSlide.ctaAction === 'PROMO_CART') {
       onNavigate('cart');
-    } else if (currentSlide.ctaAction === 'CATALOG_DISCOUNTS' || currentSlide.ctaAction === 'CATALOG_ALL') {
-      onNavigate('menu');
     }
   };
 
-  if (!firebaseUser && catalogRequiresAuth) {
-    return (
-      <div className="page">
-        <section className="hero-slider" style={{ minHeight: 380 }}>
-          <img className="hero-bg" src={APP_IMAGES.hero} alt={t('brand')} />
-          <div className="hero-scrim" />
-          <div className="hero-content">
-            <span className="hero-badge">{t('brandSub')}</span>
-            <h1 className="hero-title">{t('requireSignInTitle')}</h1>
-            <p className="hero-desc">{t('requireSignInBody')}</p>
-            <div className="row-gap">
-              <button type="button" className="btn btn-accent" onClick={() => signInGoogle()}>
-                {t('signInGoogle')}
-                <ChevronRight size={16} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.45)' }}
-                onClick={openAuthModal}
-              >
-                {t('signIn')}
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <div className="feature-strip feature-strip-single">
-          <div className="card-muted row-gap" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-            <Truck size={20} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>Доставка и самовывоз</strong>
-              <p className="hint-text">
-                По Еревану и регионам Армении. Доставка за пределами города Еревана — 400 драм/км, по регионам Армении — 600 драм/км.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <section className="stack-md">
-          <div>
-            <div className="page-kicker">Коллекции дома</div>
-            <h2 className="page-title">Категории мебели</h2>
-          </div>
-          <div className="grid-cats">
-            {FURNITURE_CATEGORIES.slice(0, 8).map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                className="cat-card"
-                onClick={openAuthModal}
-              >
-                <img src={getCategoryImage(cat.id)} alt={localizedLabel(cat.label, state.lang)} />
-                <div className="cat-card-content">
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>
-                    {localizedLabel(cat.label, state.lang)}
-                  </div>
-                  <div style={{ fontSize: 12, opacity: 0.85 }}>{t('signIn')}</div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
-    );
-  }
-
   return (
     <div className="page">
-      {currentSlide && (
+      {currentSlide ? (
         <section
           className="hero-slider"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
         >
-          <img
-            className="hero-bg"
-            src={currentSlide.backgroundImageData || APP_IMAGES[currentSlide.imageKey] || APP_IMAGES.hero}
-            alt={currentSlide.headingText}
-          />
+          {currentSlide.mediaType === 'VIDEO' && currentSlide.backgroundVideoDataUri ? (
+            <video
+              className="hero-bg"
+              src={currentSlide.backgroundVideoDataUri}
+              autoPlay
+              loop
+              muted
+              playsInline
+            />
+          ) : (
+            <img
+              className="hero-bg"
+              src={currentSlide.backgroundImageData || APP_IMAGES[currentSlide.imageKey] || APP_IMAGES.hero}
+              alt={currentSlide.headingText}
+            />
+          )}
           <div className="hero-scrim" />
           <div className="hero-content">
             {currentSlide.discountBadge && (
@@ -178,8 +125,17 @@ export function UserHome({ onOpenProduct, onNavigate }) {
                 {currentSlide.discountBadge}
               </span>
             )}
-            <h1 className="hero-title">{currentSlide.headingText}</h1>
-            <p className="hero-desc">{currentSlide.descriptionText}</p>
+            <h1 className="hero-title" style={currentSlide.headingColorHex ? { color: currentSlide.headingColorHex } : undefined}>
+              {currentSlide.headingText}
+            </h1>
+            {currentSlide.descriptionText && (
+              <p
+                className="hero-desc"
+                style={currentSlide.descriptionColorHex ? { color: currentSlide.descriptionColorHex } : undefined}
+              >
+                {currentSlide.descriptionText}
+              </p>
+            )}
             <div className="row-gap">
               <button type="button" className="btn btn-accent" onClick={handleSlideCta}>
                 {currentSlide.ctaLabel || 'Смотреть'}
@@ -230,7 +186,47 @@ export function UserHome({ onOpenProduct, onNavigate }) {
             </>
           )}
         </section>
+      ) : (
+        <section className="hero-slider" style={{ minHeight: 340 }}>
+          <img className="hero-bg" src={APP_IMAGES.hero} alt={t('brand')} />
+          <div className="hero-scrim" />
+          <div className="hero-content">
+            <span className="hero-badge">{t('brandSub')}</span>
+            <h1 className="hero-title">{t('brand')}</h1>
+            <p className="hero-desc">
+              Актуальный каталог мебели с доставкой по Еревану и регионам Армении.
+            </p>
+            <div className="row-gap">
+              <button type="button" className="btn btn-accent" onClick={() => onNavigate('menu')}>
+                {t('navMenu')}
+                <ChevronRight size={16} />
+              </button>
+              {!firebaseUser && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.45)' }}
+                  onClick={openAuthModal}
+                >
+                  {t('signIn')}
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
       )}
+
+      <div className="feature-strip feature-strip-single">
+        <div className="card-muted row-gap" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+          <Truck size={20} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>Доставка и самовывоз</strong>
+            <p className="hint-text">
+              По Еревану и регионам Армении. Доставка за пределами города Еревана — 400 драм/км, по регионам Армении — 600 драм/км.
+            </p>
+          </div>
+        </div>
+      </div>
 
       <div className="card" style={{ padding: 14 }}>
         <div className="row-between">
@@ -260,25 +256,6 @@ export function UserHome({ onOpenProduct, onNavigate }) {
             </span>
           )}
         </div>
-        <div className="chips" style={{ marginTop: 12 }}>
-          <button
-            type="button"
-            className={`chip ${category === 'ALL' ? 'active' : ''}`}
-            onClick={() => setCategory('ALL')}
-          >
-            Все ({state.products.filter((p) => p.published !== false).length})
-          </button>
-          {FURNITURE_CATEGORIES.slice(0, 7).map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              className={`chip ${category === cat.id ? 'active' : ''}`}
-              onClick={() => setCategory(cat.id)}
-            >
-              {localizedLabel(cat.label, state.lang)}
-            </button>
-          ))}
-        </div>
       </div>
 
       <section className="stack-md">
@@ -287,21 +264,23 @@ export function UserHome({ onOpenProduct, onNavigate }) {
             <div className="page-kicker">Витрина и рекомендации</div>
             <h2 className="page-title">Каталог мебели</h2>
           </div>
-          <span className="pill">{filteredProducts.length} позиций</span>
+          {filteredProducts.length > 0 && (
+            <span className="pill">{filteredProducts.length} позиций</span>
+          )}
         </div>
 
         {dataLoading ? (
           <div className="card" style={{ textAlign: 'center', padding: 36 }}>
-            <p className="hint-text">Загружаем актуальный каталог из Firebase...</p>
+            <p className="hint-text">Загружаем актуальный каталог...</p>
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="card stack-sm" style={{ textAlign: 'center', padding: 36 }}>
             <p className="hint-text">
-              {state.products.length === 0
-                ? 'Каталог обновляется — опубликованные товары появятся здесь сразу после добавления.'
-                : 'По вашему запросу товары не найдены. Попробуйте изменить фильтр.'}
+              {publishedProducts.length === 0
+                ? 'Опубликованные товары появятся здесь автоматически сразу после добавления администратором.'
+                : 'По вашему запросу товары не найдены. Попробуйте изменить запрос.'}
             </p>
-            {isAdminUser && state.products.length === 0 && (
+            {isAdminUser && publishedProducts.length === 0 && (
               <div>
                 <button
                   type="button"
@@ -317,6 +296,7 @@ export function UserHome({ onOpenProduct, onNavigate }) {
           <div className="grid-products">
             {filteredProducts.map((product) => {
               const isFav = state.favorites.includes(product.id);
+              const variants = Array.isArray(product.colorVariants) ? product.colorVariants : [];
               return (
                 <article key={product.id} className="product-card">
                   <div className="product-media" onClick={() => onOpenProduct(product)}>
@@ -339,9 +319,24 @@ export function UserHome({ onOpenProduct, onNavigate }) {
                       {product.title}
                     </div>
                     <div className="product-sub">{product.subtitle}</div>
+                    {variants.length > 0 && (
+                      <div className="card-swatches" aria-label="Доступные цвета">
+                        {variants.slice(0, 5).map((v) => (
+                          <span
+                            key={v.id || v.name}
+                            className="card-swatch-dot"
+                            title={v.name}
+                            style={{ background: v.colorHex || '#EAE4D8' }}
+                          />
+                        ))}
+                        {variants.length > 5 && (
+                          <span className="hint-text" style={{ fontSize: 11 }}>+{variants.length - 5}</span>
+                        )}
+                      </div>
+                    )}
                     <div className="row-gap">
                       {product.pickupToday && <span className="pill pill-success">{t('pickupToday')}</span>}
-                      <span className="pill">{product.article || 'SM'}</span>
+                      {product.article && <span className="pill">{product.article}</span>}
                     </div>
                     <div className="price-row">
                       <span className="price-now">{formatAmd(product.priceRub)}</span>

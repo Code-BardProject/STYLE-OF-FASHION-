@@ -152,7 +152,7 @@ export function formatFirebaseError(err) {
   if (code === 'auth/popup-blocked')
     return 'Браузер заблокировал всплывающее окно Google. Нажмите «Войти через перенаправление Google».';
   if (code === 'auth/unauthorized-domain')
-    return `Домен ${host} ещё не добавлен в Firebase Console → Authentication → Settings → Authorized domains (добавьте fashionstylee.duckdns.org).`;
+    return `Домен ${host} не разрешён в Firebase проекта gen-lang-client-0810010808. Добавьте именно "${host}" в Firebase Console → Authentication → Settings → Authorized domains.`;
   if (code === 'auth/operation-not-allowed')
     return 'Этот способ входа ещё не включён в Firebase Console → Authentication → Sign-in method.';
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found')

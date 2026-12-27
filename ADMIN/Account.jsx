@@ -20,6 +20,9 @@ import {
   Star,
   Plus,
   Server,
+  ArrowLeft,
+  ChevronRight,
+  Share2,
 } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
 import {
@@ -33,11 +36,13 @@ import { SOUND_CATALOG } from '../src/shared/assets.js';
 import { playNotificationSound, testVibration } from '../src/shared/sound.js';
 import { enrollBiometric, hashPin } from '../src/shared/security.js';
 import { checkBackendHealth } from '../src/shared/paymentApi.js';
+import { SOCIAL_PLATFORMS } from '../src/shared/socialLinks.js';
 import { useT } from '../src/shared/i18n.js';
 
 const SECTIONS = [
   { id: 'profile', label: 'Личные данные', icon: User },
   { id: 'security', label: 'Настройки и безопасность', icon: Settings },
+  { id: 'socials', label: 'Менеджер и соцсети', icon: Share2 },
   { id: 'language', label: 'Язык', icon: Globe },
   { id: 'notifications', label: 'Уведомления', icon: Bell },
   { id: 'stores', label: 'Адреса магазинов', icon: Store },
@@ -76,6 +81,7 @@ export function AdminAccount() {
   const t = useT(state.lang);
 
   const [section, setSection] = useState('security');
+  const [mobileInDetail, setMobileInDetail] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [backendStatus, setBackendStatus] = useState(null);
 
@@ -110,6 +116,7 @@ export function AdminAccount() {
 
   const [selectedChatId, setSelectedChatId] = useState('');
   const [adminReply, setAdminReply] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
   const [fbForm, setFbForm] = useState({ category: 'BUG', subject: '', message: '' });
 
   const adminNotifications = state.notifications.filter((n) => n.target === 'admin');
@@ -196,7 +203,7 @@ export function AdminAccount() {
         )}
       </div>
 
-      <div className="account-layout">
+      <div className={`account-layout ${mobileInDetail ? 'mobile-detail' : 'mobile-menu'}`}>
         <nav className="account-menu" aria-label="Меню кабинета администратора">
           {SECTIONS.map((item) => {
             const Icon = item.icon;
@@ -207,11 +214,14 @@ export function AdminAccount() {
                 className={`account-item ${section === item.id ? 'active' : ''}`}
                 onClick={() => {
                   setSection(item.id);
+                  setMobileInDetail(true);
                   if (item.id === 'notifications') markNotificationsRead('admin');
+                  window.scrollTo({ top: 0, behavior: 'instant' });
                 }}
               >
                 <Icon size={17} />
                 <span>{item.label}</span>
+                <ChevronRight size={16} className="account-item-chevron" />
               </button>
             );
           })}
@@ -221,7 +231,17 @@ export function AdminAccount() {
           </button>
         </nav>
 
-        <div className="card stack-md">
+        <div className="card stack-md account-detail-card">
+          <button
+            type="button"
+            className="account-back-btn"
+            onClick={() => {
+              setMobileInDetail(false);
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
+          >
+            <ArrowLeft size={15} /> Назад к меню
+          </button>
           {section === 'profile' && (
             <>
               <h3 style={{ fontSize: 24 }}>Личные данные администратора</h3>
@@ -457,6 +477,72 @@ export function AdminAccount() {
                   Сохранить настройки магазина
                 </button>
               </div>
+            </>
+          )}
+
+          {section === 'socials' && (
+            <>
+              <div>
+                <h3 style={{ fontSize: 24 }}>Менеджер и соцсети</h3>
+                <p className="hint-text">
+                  Все заполненные контакты и ссылки автоматически отображаются кликабельными кнопками в разделе «Контакты и поддержка» у покупателей и в приложении.
+                </p>
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label>Телефон поддержки / менеджера</label>
+                  <input
+                    className="input"
+                    placeholder="+374 99 000 000"
+                    value={state.storeSettings.supportPhone || ''}
+                    onChange={(e) =>
+                      updateState((p) => ({
+                        ...p,
+                        storeSettings: { ...p.storeSettings, supportPhone: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Email поддержки</label>
+                  <input
+                    className="input"
+                    type="email"
+                    placeholder="info@fashionstylee.duckdns.org"
+                    value={state.storeSettings.supportEmail || ''}
+                    onChange={(e) =>
+                      updateState((p) => ({
+                        ...p,
+                        storeSettings: { ...p.storeSettings, supportEmail: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                {SOCIAL_PLATFORMS.map((platform) => (
+                  <div key={platform.key} className="field">
+                    <label>{platform.label}</label>
+                    <input
+                      className="input"
+                      placeholder={platform.placeholder}
+                      value={state.storeSettings[platform.key] || ''}
+                      onChange={(e) =>
+                        updateState((p) => ({
+                          ...p,
+                          storeSettings: { ...p.storeSettings, [platform.key]: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn btn-accent"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => saveStoreSettings(state.storeSettings)}
+              >
+                Сохранить контакты и соцсети
+              </button>
             </>
           )}
 
@@ -727,64 +813,86 @@ export function AdminAccount() {
             </>
           )}
 
-          {section === 'chats' && (
-            <>
-              <h3 style={{ fontSize: 24 }}>Чаты с покупателями</h3>
-              {state.supportChats.length === 0 ? (
-                <p className="hint-text">Обращений пока нет.</p>
-              ) : (
-                <>
-                  <div className="chips">
-                    {state.supportChats.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`chip ${activeChat?.id === c.id ? 'active' : ''}`}
-                        onClick={() => setSelectedChatId(c.id)}
-                      >
-                        {c.subject} {c.unreadForAdmin ? '●' : ''}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="chat-box">
-                    {currentChatMessages.length === 0 ? (
-                      <p className="hint-text">Сообщений в этом чате пока нет.</p>
-                    ) : (
-                      currentChatMessages.map((m) => (
-                        <div key={m.id} className={`chat-bubble ${m.senderRole === 'ADMIN' ? 'me' : 'other'}`}>
-                          <div style={{ fontSize: 11, opacity: 0.7 }}>{m.senderName}</div>
-                          {m.text}
+          {section === 'chats' && (() => {
+            const handleSendAdminReply = async () => {
+              if (!activeChat || !adminReply.trim() || sendingReply) return;
+              setSendingReply(true);
+              const ok = await sendChatMessage({
+                chatId: activeChat.id,
+                text: adminReply,
+              });
+              setSendingReply(false);
+              if (ok) setAdminReply('');
+            };
+
+            return (
+              <>
+                <h3 style={{ fontSize: 24 }}>Чаты с покупателями</h3>
+                {state.supportChats.length === 0 ? (
+                  <p className="hint-text">Обращений пока нет.</p>
+                ) : (
+                  <>
+                    <div className="chips">
+                      {state.supportChats.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`chip ${activeChat?.id === c.id ? 'active' : ''}`}
+                          onClick={() => setSelectedChatId(c.id)}
+                        >
+                          {c.userName ? `${c.userName}: ` : ''}{c.subject} {c.unreadForAdmin ? '●' : ''}
+                        </button>
+                      ))}
+                    </div>
+                    {activeChat && (
+                      <div className="card-muted row-between">
+                        <div>
+                          <strong>{activeChat.userName || 'Покупатель'}</strong>
+                          <div className="hint-text">{activeChat.subject}</div>
                         </div>
-                      ))
+                        {activeChat.contextTitle && <span className="pill">{activeChat.contextTitle}</span>}
+                      </div>
                     )}
-                  </div>
-                  <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
-                    <input
-                      className="input"
-                      placeholder="Ответ администратора..."
-                      value={adminReply}
-                      onChange={(e) => setAdminReply(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-accent"
-                      onClick={async () => {
-                        if (!activeChat || !adminReply.trim()) return;
-                        const ok = await sendChatMessage({
-                          chatId: activeChat.id,
-                          text: adminReply,
-                          senderRole: 'ADMIN',
-                        });
-                        if (ok) setAdminReply('');
-                      }}
-                    >
-                      Ответить
-                    </button>
-                  </div>
-                </>
-              )}
-            </>
-          )}
+                    <div className="chat-box">
+                      {currentChatMessages.length === 0 ? (
+                        <p className="hint-text">Сообщений в этом чате пока нет.</p>
+                      ) : (
+                        currentChatMessages.map((m) => (
+                          <div key={m.id} className={`chat-bubble ${m.senderRole === 'ADMIN' ? 'me' : 'other'}`}>
+                            <div style={{ fontSize: 11, opacity: 0.7 }}>{m.senderName}</div>
+                            {m.text}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
+                      <input
+                        className="input"
+                        placeholder="Ответ администратора..."
+                        value={adminReply}
+                        disabled={sendingReply}
+                        onChange={(e) => setAdminReply(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            void handleSendAdminReply();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-accent"
+                        disabled={sendingReply || !adminReply.trim()}
+                        onClick={handleSendAdminReply}
+                      >
+                        {sendingReply ? 'Отправка...' : 'Ответить'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </>
+            );
+          })()}
 
           {section === 'sound' && (
             <>
@@ -812,12 +920,34 @@ export function AdminAccount() {
                 <select
                   className="select"
                   value={state.adminSoundPrefs.soundId}
-                  onChange={(e) => updateState((p) => ({ ...p, adminSoundPrefs: { ...p.adminSoundPrefs, soundId: e.target.value } }))}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    updateState((p) => ({ ...p, adminSoundPrefs: { ...p.adminSoundPrefs, soundId: nextId } }));
+                    if (state.adminSoundPrefs.enabled) {
+                      playNotificationSound(nextId, state.adminSoundPrefs.volume, state.adminSoundPrefs.vibrate);
+                    }
+                  }}
                 >
                   {SOUND_CATALOG.map((s) => (
                     <option key={s.id} value={s.id}>{s.label}</option>
                   ))}
                 </select>
+              </div>
+              <div className="field">
+                <label>
+                  Громкость: {Math.round((Number(state.adminSoundPrefs.volume ?? 0.85)) * 100)}%
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={Number(state.adminSoundPrefs.volume ?? 0.85)}
+                  onChange={(e) => {
+                    const nextVol = Number(e.target.value);
+                    updateState((p) => ({ ...p, adminSoundPrefs: { ...p.adminSoundPrefs, volume: nextVol } }));
+                  }}
+                />
               </div>
               <div className="row-gap">
                 <button

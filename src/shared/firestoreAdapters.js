@@ -49,6 +49,17 @@ export function tsToIso(value) {
 }
 
 export function normalizeProductDoc(id, data = {}) {
+  const rawVariants = Array.isArray(data.colorVariants) ? data.colorVariants : [];
+  const colorVariants = rawVariants
+    .filter((v) => v && typeof v === 'object')
+    .slice(0, 20)
+    .map((v, idx) => ({
+      id: String(v.id || `color_${idx}`).slice(0, 32),
+      name: String(v.name || `Цвет ${idx + 1}`).trim().slice(0, 60),
+      colorHex: firestoreIntToHex(v.colorHex, '#EAE4D8'),
+      colorHexInt: typeof v.colorHex === 'number' ? Math.trunc(v.colorHex) : hexToFirestoreInt(v.colorHex, '#EAE4D8'),
+      coverImageData: String(v.coverImageData || ''),
+    }));
   return {
     id,
     ...data,
@@ -60,6 +71,7 @@ export function normalizeProductDoc(id, data = {}) {
     heightCm: Math.trunc(Number(data.heightCm || 75)),
     finishHex: firestoreIntToHex(data.finishHex, '#EAE4D8'),
     finishHexInt: typeof data.finishHex === 'number' ? Math.trunc(data.finishHex) : hexToFirestoreInt(data.finishHex),
+    colorVariants,
     published: data.published !== false,
     pickupToday: Boolean(data.pickupToday),
     createdAt: tsToIso(data.createdAt),
@@ -147,8 +159,25 @@ export function buildProductPayload(product, uid, isNew) {
     updatedAt: serverTimestamp(),
   };
 
-  if (Array.isArray(product.colorVariants) && product.colorVariants.length <= 20) {
-    payload.colorVariants = product.colorVariants;
+  if (Array.isArray(product.colorVariants) && product.colorVariants.length > 0) {
+    payload.colorVariants = product.colorVariants
+      .filter((v) => v && String(v.name || '').trim())
+      .slice(0, 20)
+      .map((v, idx) => ({
+        id: String(v.id || `color_${idx}`).slice(0, 32),
+        name: String(v.name || '').trim().slice(0, 60),
+        colorHex: hexToFirestoreInt(v.colorHexInt ?? v.colorHex, '#EAE4D8'),
+        coverImageData: String(v.coverImageData || '').slice(0, 80000),
+      }));
+  } else {
+    payload.colorVariants = [
+      {
+        id: 'color_0',
+        name: finishName || 'Фирменная отделка',
+        colorHex: finishHexInt,
+        coverImageData: '',
+      },
+    ];
   }
   if (isNew) {
     payload.createdByUid = uid;

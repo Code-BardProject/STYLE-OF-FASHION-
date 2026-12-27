@@ -19,12 +19,18 @@ import {
   Fingerprint,
   ScanFace,
   ShieldCheck,
+  ArrowLeft,
+  ChevronRight,
+  Phone,
+  Mail,
+  ExternalLink,
 } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
 import { SOUND_CATALOG, getProductImage } from '../src/shared/assets.js';
 import { CUSTOMER_CARD_BRANDS, detectCardBrand, formatAddress, formatAmd } from '../src/shared/constants.js';
 import { playNotificationSound, testVibration } from '../src/shared/sound.js';
 import { enrollBiometric, hashPin } from '../src/shared/security.js';
+import { SOCIAL_PLATFORMS, buildEmailHref, buildPhoneHref } from '../src/shared/socialLinks.js';
 import { useT } from '../src/shared/i18n.js';
 
 const SECTIONS = [
@@ -40,7 +46,7 @@ const SECTIONS = [
   { id: 'contacts', label: 'Контакты и поддержка', icon: MessageCircle },
 ];
 
-export function UserAccount({ initialSection = 'profile', chatContext, onClearChatContext }) {
+export function UserAccount({ initialSection = 'profile', chatContext, onClearChatContext, onOpenProduct }) {
   const {
     state,
     firebaseUser,
@@ -65,6 +71,7 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
   const t = useT(state.lang);
 
   const [section, setSection] = useState(initialSection);
+  const [mobileInDetail, setMobileInDetail] = useState(Boolean(chatContext));
   const [addrForm, setAddrForm] = useState({
     label: 'Дом',
     country: 'Армения',
@@ -85,12 +92,20 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
   });
   const [pinInput, setPinInput] = useState('');
   const [chatText, setChatText] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
   const [activeChatId, setActiveChatId] = useState('');
 
   const userNotifications = state.notifications.filter((n) => n.target === 'user');
   const favoriteProducts = state.products.filter((p) => state.favorites.includes(p.id));
   const activeChat = state.supportChats.find((c) => c.id === activeChatId) || state.supportChats[0];
   const currentChatMessages = activeChat?.id ? activeChatMessages[activeChat.id] || [] : [];
+
+  useEffect(() => {
+    if (chatContext) {
+      setSection('contacts');
+      setMobileInDetail(true);
+    }
+  }, [chatContext]);
 
   useEffect(() => {
     if (section !== 'contacts' || !activeChat?.id) return undefined;
@@ -151,7 +166,7 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
         )}
       </div>
 
-      <div className="account-layout">
+      <div className={`account-layout ${mobileInDetail ? 'mobile-detail' : 'mobile-menu'}`}>
         <nav className="account-menu" aria-label="Меню кабинета">
           {SECTIONS.map((item) => {
             const Icon = item.icon;
@@ -162,11 +177,14 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
                 className={`account-item ${section === item.id ? 'active' : ''}`}
                 onClick={() => {
                   setSection(item.id);
+                  setMobileInDetail(true);
                   if (item.id === 'notifications') markNotificationsRead('user');
+                  window.scrollTo({ top: 0, behavior: 'instant' });
                 }}
               >
                 <Icon size={17} />
                 <span>{item.label}</span>
+                <ChevronRight size={16} className="account-item-chevron" />
               </button>
             );
           })}
@@ -176,7 +194,17 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
           </button>
         </nav>
 
-        <div className="card stack-md">
+        <div className="card stack-md account-detail-card">
+          <button
+            type="button"
+            className="account-back-btn"
+            onClick={() => {
+              setMobileInDetail(false);
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
+          >
+            <ArrowLeft size={15} /> Назад к меню
+          </button>
           {section === 'profile' && (
             <>
               <h3 style={{ fontSize: 24 }}>Личные данные</h3>
@@ -470,11 +498,13 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
                 <div className="grid-products">
                   {favoriteProducts.map((p) => (
                     <div key={p.id} className="product-card">
-                      <div className="product-media">
+                      <div className="product-media" onClick={() => onOpenProduct?.(p)}>
                         <img src={getProductImage(p)} alt={p.title} />
                       </div>
                       <div className="product-body">
-                        <strong>{p.title}</strong>
+                        <div className="product-title" onClick={() => onOpenProduct?.(p)}>
+                          {p.title}
+                        </div>
                         <span className="price-now">{formatAmd(p.priceRub)}</span>
                         <div className="row-gap">
                           <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => addToCart(p, 1)}>
@@ -518,12 +548,34 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
                 <select
                   className="select"
                   value={state.soundPrefs.soundId}
-                  onChange={(e) => updateState((p) => ({ ...p, soundPrefs: { ...p.soundPrefs, soundId: e.target.value } }))}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    updateState((p) => ({ ...p, soundPrefs: { ...p.soundPrefs, soundId: nextId } }));
+                    if (state.soundPrefs.enabled) {
+                      playNotificationSound(nextId, state.soundPrefs.volume, state.soundPrefs.vibrate);
+                    }
+                  }}
                 >
                   {SOUND_CATALOG.map((s) => (
                     <option key={s.id} value={s.id}>{s.label}</option>
                   ))}
                 </select>
+              </div>
+              <div className="field">
+                <label>
+                  Громкость: {Math.round((Number(state.soundPrefs.volume ?? 0.85)) * 100)}%
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={Number(state.soundPrefs.volume ?? 0.85)}
+                  onChange={(e) => {
+                    const nextVol = Number(e.target.value);
+                    updateState((p) => ({ ...p, soundPrefs: { ...p.soundPrefs, volume: nextVol } }));
+                  }}
+                />
               </div>
               <div className="row-gap">
                 <button
@@ -562,66 +614,138 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
             </>
           )}
 
-          {section === 'contacts' && (
-            <>
-              <h3 style={{ fontSize: 24 }}>Контакты и обратная связь</h3>
-              <div className="card-muted stack-sm">
-                <div>Телефон: <strong>{state.storeSettings.supportPhone}</strong></div>
-                <div>Email: <strong>{state.storeSettings.supportEmail}</strong></div>
-                {state.storeSettings.telegram && <div>Telegram: <strong>{state.storeSettings.telegram}</strong></div>}
-              </div>
+          {section === 'contacts' && (() => {
+            const phoneHref = buildPhoneHref(state.storeSettings.supportPhone);
+            const emailHref = buildEmailHref(state.storeSettings.supportEmail);
+            const socialItems = SOCIAL_PLATFORMS
+              .map((platform) => {
+                const rawVal = String(state.storeSettings[platform.key] || '').trim();
+                const href = rawVal ? platform.buildHref(rawVal) : '';
+                return href ? { ...platform, rawVal, href } : null;
+              })
+              .filter(Boolean);
 
-              {chatContext && (
-                <div className="alert-inline">
-                  Обращение по теме: <strong>{chatContext.subject}</strong>
-                </div>
-              )}
+            const handleSendCustomerMessage = async () => {
+              if (!chatText.trim() || sendingChat) return;
+              setSendingChat(true);
+              const createdId = await sendChatMessage({
+                chatId: activeChat?.id || '',
+                subject: chatContext?.subject || 'Обращение покупателя',
+                contextType: chatContext?.contextType || 'GENERAL',
+                contextTitle: chatContext?.contextTitle || '',
+                text: chatText,
+              });
+              setSendingChat(false);
+              if (createdId) {
+                setActiveChatId(createdId);
+                setChatText('');
+                onClearChatContext?.();
+              }
+            };
 
-              <div className="chat-box">
-                {currentChatMessages.length === 0 ? (
-                  <p className="hint-text">Напишите сообщение администратору магазина — оно сразу появится в ADMIN/чаты и в приложении.</p>
+            return (
+              <>
+                <h3 style={{ fontSize: 24 }}>Контакты и обратная связь</h3>
+
+                {(phoneHref || emailHref || socialItems.length > 0) ? (
+                  <div className="contact-links-grid">
+                    {phoneHref && (
+                      <a
+                        href={phoneHref}
+                        className="contact-link-card"
+                        style={{ '--link-accent': '#2E7D5B' }}
+                      >
+                        <span className="contact-link-icon"><Phone size={18} /></span>
+                        <span className="contact-link-meta">
+                          <span className="contact-link-label">Телефон</span>
+                          <span className="contact-link-value">{state.storeSettings.supportPhone}</span>
+                        </span>
+                        <ExternalLink size={15} className="contact-link-arrow" />
+                      </a>
+                    )}
+                    {emailHref && (
+                      <a
+                        href={emailHref}
+                        className="contact-link-card"
+                        style={{ '--link-accent': '#C85A32' }}
+                      >
+                        <span className="contact-link-icon"><Mail size={18} /></span>
+                        <span className="contact-link-meta">
+                          <span className="contact-link-label">Email</span>
+                          <span className="contact-link-value">{state.storeSettings.supportEmail}</span>
+                        </span>
+                        <ExternalLink size={15} className="contact-link-arrow" />
+                      </a>
+                    )}
+                    {socialItems.map((item) => (
+                      <a
+                        key={item.key}
+                        href={item.href}
+                        target={item.external ? '_blank' : undefined}
+                        rel={item.external ? 'noopener noreferrer' : undefined}
+                        className="contact-link-card"
+                        style={{ '--link-accent': item.color }}
+                      >
+                        <span className="contact-link-icon">{item.label.slice(0, 2).toUpperCase()}</span>
+                        <span className="contact-link-meta">
+                          <span className="contact-link-label">{item.label}</span>
+                          <span className="contact-link-value">{item.rawVal}</span>
+                        </span>
+                        <ExternalLink size={15} className="contact-link-arrow" />
+                      </a>
+                    ))}
+                  </div>
                 ) : (
-                  currentChatMessages.map((m) => (
-                    <div key={m.id} className={`chat-bubble ${m.senderRole === 'CUSTOMER' ? 'me' : 'other'}`}>
-                      <div style={{ fontSize: 11, opacity: 0.7 }}>{m.senderName}</div>
-                      {m.text}
-                    </div>
-                  ))
+                  <div className="card-muted">
+                    <p className="hint-text">Контакты и соцсети пока не заполнены администратором.</p>
+                  </div>
                 )}
-              </div>
 
-              <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
-                <input
-                  className="input"
-                  placeholder="Написать в поддержку..."
-                  value={chatText}
-                  onChange={(e) => setChatText(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-accent"
-                  onClick={async () => {
-                    if (!chatText.trim()) return;
-                    const createdId = await sendChatMessage({
-                      chatId: activeChat?.id || '',
-                      subject: chatContext?.subject || 'Обращение покупателя',
-                      contextType: chatContext?.contextType || 'GENERAL',
-                      contextTitle: chatContext?.contextTitle || '',
-                      text: chatText,
-                      senderRole: 'CUSTOMER',
-                    });
-                    if (createdId) {
-                      setActiveChatId(createdId);
-                      setChatText('');
-                      onClearChatContext?.();
-                    }
-                  }}
-                >
-                  Отправить
-                </button>
-              </div>
-            </>
-          )}
+                {chatContext && (
+                  <div className="alert-inline">
+                    Обращение по теме: <strong>{chatContext.subject}</strong>
+                  </div>
+                )}
+
+                <div className="chat-box">
+                  {currentChatMessages.length === 0 ? (
+                    <p className="hint-text">Напишите сообщение администратору магазина — оно сразу появится в ADMIN/чаты и в приложении.</p>
+                  ) : (
+                    currentChatMessages.map((m) => (
+                      <div key={m.id} className={`chat-bubble ${m.senderRole === 'CUSTOMER' ? 'me' : 'other'}`}>
+                        <div style={{ fontSize: 11, opacity: 0.7 }}>{m.senderName}</div>
+                        {m.text}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
+                  <input
+                    className="input"
+                    placeholder="Написать в поддержку..."
+                    value={chatText}
+                    disabled={sendingChat}
+                    onChange={(e) => setChatText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSendCustomerMessage();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    disabled={sendingChat || !chatText.trim()}
+                    onClick={handleSendCustomerMessage}
+                  >
+                    {sendingChat ? 'Отправка...' : 'Отправить'}
+                  </button>
+                </div>
+              </>
+            );
+          })()}
         </div>
       </div>
     </div>

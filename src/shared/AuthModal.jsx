@@ -361,38 +361,6 @@ export function AuthModal({ onNavigate }) {
 
               {showEmailForm && (
                 <form className="stack-sm" onSubmit={handleEmailSubmit}>
-                  <div className="chips" style={{ justifyContent: 'center' }}>
-                    <button
-                      type="button"
-                      className={`chip ${emailMode === 'login' ? 'active' : ''}`}
-                      onClick={() => {
-                        setEmailMode('login');
-                        setErrorMsg('');
-                      }}
-                    >
-                      {t('authSignInBtn')}
-                    </button>
-                    <button
-                      type="button"
-                      className={`chip ${emailMode === 'register' ? 'active' : ''}`}
-                      onClick={() => {
-                        setEmailMode('register');
-                        setErrorMsg('');
-                      }}
-                    >
-                      Регистрация
-                    </button>
-                    <button
-                      type="button"
-                      className={`chip ${emailMode === 'reset' ? 'active' : ''}`}
-                      onClick={() => {
-                        setEmailMode('reset');
-                        setErrorMsg('');
-                      }}
-                    >
-                      Сброс пароля
-                    </button>
-                  </div>
                   {emailMode === 'register' && (
                     <div className="field">
                       <label>Ваше имя</label>

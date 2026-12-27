@@ -1,10 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, Eye, EyeOff, Upload } from 'lucide-react';
+import { Plus, Pencil, Trash2, Eye, EyeOff, Upload, Palette } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
 import { FURNITURE_CATEGORIES, formatAmd } from '../src/shared/constants.js';
 import { getProductImage } from '../src/shared/assets.js';
 import { localizedLabel } from '../src/shared/i18n.js';
 import { compressImageToDataUri } from '../src/shared/firestoreAdapters.js';
+
+const COLOR_PRESETS = [
+  { name: 'Тёплый беж', colorHex: '#EAE4D8' },
+  { name: 'Крем', colorHex: '#F7F1E5' },
+  { name: 'Графит', colorHex: '#3A3E42' },
+  { name: 'Чёрный матовый', colorHex: '#1C1D1F' },
+  { name: 'Орех', colorHex: '#6F4E37' },
+  { name: 'Терракота', colorHex: '#C85A32' },
+  { name: 'Изумруд', colorHex: '#1F5F4A' },
+  { name: 'Синий бархат', colorHex: '#25426B' },
+];
 
 const EMPTY_PRODUCT = {
   id: '',
@@ -26,6 +37,7 @@ const EMPTY_PRODUCT = {
   coverImageData: '',
   finishName: 'Тёплый беж',
   finishHex: '#EAE4D8',
+  colorVariants: [{ id: 'color_0', name: 'Тёплый беж', colorHex: '#EAE4D8', coverImageData: '' }],
   pickupToday: true,
   deliveryDays: '1–3 дня',
   description: '',
@@ -38,6 +50,9 @@ export function AdminProducts() {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const [newColorName, setNewColorName] = useState('');
+  const [newColorHex, setNewColorHex] = useState('#C85A32');
+
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
     return state.products.filter((p) => {
@@ -49,6 +64,37 @@ export function AdminProducts() {
       );
     });
   }, [state.products, search]);
+
+  const openCreate = () => {
+    setNewColorName('');
+    setNewColorHex('#C85A32');
+    setEditing({
+      ...EMPTY_PRODUCT,
+      colorVariants: [{ id: 'color_0', name: 'Тёплый беж', colorHex: '#EAE4D8', coverImageData: '' }],
+    });
+  };
+
+  const openEdit = (product) => {
+    setNewColorName('');
+    setNewColorHex('#C85A32');
+    const existingVariants =
+      Array.isArray(product.colorVariants) && product.colorVariants.length > 0
+        ? product.colorVariants.map((v, idx) => ({
+            id: v.id || `color_${idx}`,
+            name: v.name || '',
+            colorHex: v.colorHex || '#EAE4D8',
+            coverImageData: v.coverImageData || '',
+          }))
+        : [
+            {
+              id: 'color_0',
+              name: product.finishName || 'Тёплый беж',
+              colorHex: product.finishHex || '#EAE4D8',
+              coverImageData: '',
+            },
+          ];
+    setEditing({ ...product, colorVariants: existingVariants });
+  };
 
   const handleImagePick = async (e) => {
     const file = e.target.files?.[0];
@@ -66,6 +112,86 @@ export function AdminProducts() {
     }
   };
 
+  const handleVariantPhoto = async (idx, e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10_000_000) {
+      showToast('Выберите изображение до 10 МБ', 'warning');
+      return;
+    }
+    try {
+      const compressed = await compressImageToDataUri(file, 640, 72000);
+      setEditing((prev) => {
+        const next = [...(prev.colorVariants || [])];
+        next[idx] = { ...next[idx], coverImageData: compressed };
+        return { ...prev, colorVariants: next };
+      });
+      showToast('Фото для цвета добавлено', 'info');
+    } catch (err) {
+      showToast(err?.message || 'Не удалось обработать фото цвета', 'error');
+    }
+  };
+
+  const addColorVariant = (name, colorHex) => {
+    const cleanName = String(name || '').trim().slice(0, 60);
+    if (!cleanName) {
+      showToast('Введите название цвета', 'warning');
+      return;
+    }
+    setEditing((prev) => {
+      const current = Array.isArray(prev.colorVariants) ? prev.colorVariants : [];
+      if (current.length >= 20) {
+        showToast('Максимум 20 цветов на один товар', 'warning');
+        return prev;
+      }
+      if (current.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
+        showToast('Такой цвет уже добавлен', 'info');
+        return prev;
+      }
+      const next = [
+        ...current,
+        {
+          id: `color_${Date.now().toString(36).slice(-6)}`,
+          name: cleanName,
+          colorHex: colorHex || '#EAE4D8',
+          coverImageData: '',
+        },
+      ];
+      return {
+        ...prev,
+        colorVariants: next,
+        finishName: prev.finishName || cleanName,
+        finishHex: prev.finishHex || colorHex,
+      };
+    });
+    setNewColorName('');
+  };
+
+  const updateColorVariant = (idx, patch) => {
+    setEditing((prev) => {
+      const next = [...(prev.colorVariants || [])];
+      next[idx] = { ...next[idx], ...patch };
+      return {
+        ...prev,
+        colorVariants: next,
+        ...(idx === 0 && patch.name !== undefined ? { finishName: patch.name } : {}),
+        ...(idx === 0 && patch.colorHex !== undefined ? { finishHex: patch.colorHex, finishHexInt: undefined } : {}),
+      };
+    });
+  };
+
+  const removeColorVariant = (idx) => {
+    setEditing((prev) => {
+      const next = (prev.colorVariants || []).filter((_, i) => i !== idx);
+      return {
+        ...prev,
+        colorVariants: next,
+        finishName: next[0]?.name || prev.finishName,
+        finishHex: next[0]?.colorHex || prev.finishHex,
+      };
+    });
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     if (!editing.title.trim()) {
@@ -73,8 +199,14 @@ export function AdminProducts() {
       return;
     }
     setSaving(true);
+    const cleanedVariants = (editing.colorVariants || []).filter((v) => v && String(v.name || '').trim());
+    const primary = cleanedVariants[0];
     const ok = await saveProduct({
       ...editing,
+      finishName: primary?.name || editing.finishName || 'Тёплый беж',
+      finishHex: primary?.colorHex || editing.finishHex || '#EAE4D8',
+      finishHexInt: undefined,
+      colorVariants: cleanedVariants,
       priceRub: Number(editing.priceRub || 0),
       oldPriceRub: Number(editing.oldPriceRub || 0),
       stockCount: Number(editing.stockCount || 0),
@@ -93,7 +225,7 @@ export function AdminProducts() {
           <div className="page-kicker">ADMIN · Главная</div>
           <h1 className="page-title">Управление товарами</h1>
         </div>
-        <button type="button" className="btn btn-accent" onClick={() => setEditing({ ...EMPTY_PRODUCT })}>
+        <button type="button" className="btn btn-accent" onClick={openCreate}>
           <Plus size={16} /> Добавить товар
         </button>
       </div>
@@ -110,7 +242,7 @@ export function AdminProducts() {
 
       {editing && (
         <div className="modal-backdrop" onClick={() => setEditing(null)}>
-          <form className="modal-card stack-md" onSubmit={handleSave} onClick={(e) => e.stopPropagation()}>
+          <form className="modal-card stack-md" style={{ maxWidth: 760 }} onSubmit={handleSave} onClick={(e) => e.stopPropagation()}>
             <h2 style={{ fontSize: 28 }}>{editing.id ? 'Редактировать товар' : 'Новый товар'}</h2>
             <div className="grid-2">
               <div className="field">
@@ -126,6 +258,7 @@ export function AdminProducts() {
                 <label>Артикул</label>
                 <input
                   className="input"
+                  placeholder="Например, SM-SOFA-104"
                   value={editing.article}
                   onChange={(e) => setEditing({ ...editing, article: e.target.value })}
                 />
@@ -249,30 +382,118 @@ export function AdminProducts() {
                   onChange={(e) => setEditing({ ...editing, upholsteryMaterial: e.target.value })}
                 />
               </div>
-              <div className="field">
-                <label>Название оттенка / отделки</label>
+            </div>
+
+            {/* Color Variants Builder */}
+            <div className="card-muted stack-sm">
+              <div className="row-between">
+                <div className="row-gap">
+                  <Palette size={17} style={{ color: 'var(--accent)' }} />
+                  <strong>Цвета и оттенки товара ({(editing.colorVariants || []).length}/20)</strong>
+                </div>
+                <span className="hint-text">Синхронизируются с Android-приложением</span>
+              </div>
+
+              <div className="chips">
+                {COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    className="chip"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    onClick={() => addColorVariant(preset.name, preset.colorHex)}
+                  >
+                    <span
+                      className="card-swatch-dot"
+                      style={{ background: preset.colorHex, width: 12, height: 12 }}
+                    />
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+
+              <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
+                <input
+                  type="color"
+                  value={newColorHex}
+                  onChange={(e) => setNewColorHex(e.target.value)}
+                  style={{ width: 44, height: 40, padding: 2, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', cursor: 'pointer', flexShrink: 0 }}
+                />
                 <input
                   className="input"
-                  value={editing.finishName || ''}
-                  onChange={(e) => setEditing({ ...editing, finishName: e.target.value })}
+                  placeholder="Название оттенка (напр., Оливковый велюр)"
+                  value={newColorName}
+                  onChange={(e) => setNewColorName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addColorVariant(newColorName, newColorHex);
+                    }
+                  }}
                 />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => addColorVariant(newColorName, newColorHex)}
+                >
+                  <Plus size={14} /> Добавить цвет
+                </button>
               </div>
-              <div className="field">
-                <label>Цвет отделки (HEX)</label>
-                <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
-                  <input
-                    type="color"
-                    value={editing.finishHex || '#EAE4D8'}
-                    onChange={(e) => setEditing({ ...editing, finishHex: e.target.value, finishHexInt: undefined })}
-                    style={{ width: 44, height: 38, padding: 2, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', cursor: 'pointer' }}
-                  />
-                  <input
-                    className="input"
-                    value={editing.finishHex || '#EAE4D8'}
-                    onChange={(e) => setEditing({ ...editing, finishHex: e.target.value, finishHexInt: undefined })}
-                  />
+
+              {(editing.colorVariants || []).length > 0 && (
+                <div className="stack-sm">
+                  {(editing.colorVariants || []).map((variant, idx) => (
+                    <div key={variant.id || idx} className="variant-editor-row">
+                      <input
+                        type="color"
+                        value={variant.colorHex || '#EAE4D8'}
+                        onChange={(e) => updateColorVariant(idx, { colorHex: e.target.value })}
+                        style={{ width: 38, height: 34, padding: 2, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', flexShrink: 0 }}
+                      />
+                      <input
+                        className="input"
+                        style={{ flex: 1, minWidth: 120 }}
+                        value={variant.name}
+                        placeholder="Название цвета"
+                        onChange={(e) => updateColorVariant(idx, { name: e.target.value })}
+                      />
+                      {variant.coverImageData ? (
+                        <img
+                          src={variant.coverImageData}
+                          alt={variant.name}
+                          style={{ width: 38, height: 34, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)', flexShrink: 0 }}
+                        />
+                      ) : null}
+                      <label className="btn btn-outline btn-sm" style={{ flexShrink: 0 }} title="Фото для этого цвета">
+                        <Upload size={13} />
+                        <span>{variant.coverImageData ? 'Заменить' : 'Фото'}</span>
+                        <input type="file" accept="image/*" hidden onChange={(e) => handleVariantPhoto(idx, e)} />
+                      </label>
+                      {variant.coverImageData && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ flexShrink: 0 }}
+                          onClick={() => updateColorVariant(idx, { coverImageData: '' })}
+                          title="Убрать фото цвета"
+                        >
+                          ×
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        style={{ flexShrink: 0 }}
+                        onClick={() => removeColorVariant(idx)}
+                        aria-label="Удалить цвет"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
             </div>
 
             <div className="field">
@@ -301,7 +522,7 @@ export function AdminProducts() {
               />
               <div className="stack-sm" style={{ gap: 6, flex: 1 }}>
                 <div className="hint-text">
-                  {editing.coverImageData ? 'Загружено пользовательское фото (сжато под лимит Firebase).' : 'Используется изображение по умолчанию для категории.'}
+                  {editing.coverImageData ? 'Загружено основное фото товара (сжато под лимит Firebase).' : 'Используется изображение по умолчанию для категории.'}
                 </div>
                 <div className="row-gap">
                   <label className="btn btn-outline btn-sm">
@@ -358,53 +579,69 @@ export function AdminProducts() {
         </div>
       ) : (
         <div className="grid-products">
-          {list.map((product) => (
-            <article key={product.id} className="product-card">
-              <div className="product-media">
-                <img src={getProductImage(product)} alt={product.title} />
-                <span className="product-badge">
-                  {product.published === false ? 'Скрыт' : 'В продаже'}
-                </span>
-              </div>
-              <div className="product-body">
-                <div className="product-title">{product.title}</div>
-                <div className="product-sub">
-                  {product.article || '—'} · Остаток: {product.stockCount ?? 0} шт.
+          {list.map((product) => {
+            const variants = Array.isArray(product.colorVariants) ? product.colorVariants : [];
+            return (
+              <article key={product.id} className="product-card">
+                <div className="product-media">
+                  <img src={getProductImage(product)} alt={product.title} />
+                  <span className="product-badge">
+                    {product.published === false ? 'Скрыт' : 'В продаже'}
+                  </span>
                 </div>
-                <div className="price-row">
-                  <span className="price-now">{formatAmd(product.priceRub)}</span>
-                  {Number(product.oldPriceRub) > Number(product.priceRub) && (
-                    <span className="price-old">{formatAmd(product.oldPriceRub)}</span>
+                <div className="product-body">
+                  <div className="product-title">{product.title}</div>
+                  <div className="product-sub">
+                    {product.article || '—'} · Остаток: {product.stockCount ?? 0} шт.
+                  </div>
+                  {variants.length > 0 && (
+                    <div className="card-swatches">
+                      {variants.slice(0, 6).map((v) => (
+                        <span
+                          key={v.id || v.name}
+                          className="card-swatch-dot"
+                          title={v.name}
+                          style={{ background: v.colorHex || '#EAE4D8' }}
+                        />
+                      ))}
+                      <span className="hint-text" style={{ fontSize: 11 }}>{variants.length} цв.</span>
+                    </div>
                   )}
+                  <div className="price-row">
+                    <span className="price-now">{formatAmd(product.priceRub)}</span>
+                    {Number(product.oldPriceRub) > Number(product.priceRub) && (
+                      <span className="price-old">{formatAmd(product.oldPriceRub)}</span>
+                    )}
+                  </div>
+                  <div className="row-gap">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={() => openEdit(product)}
+                    >
+                      <Pencil size={14} /> Изменить
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      title="Опубликовать / скрыть"
+                      onClick={() => saveProduct({ ...product, published: product.published === false })}
+                    >
+                      {product.published === false ? <Eye size={14} /> : <EyeOff size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => deleteProduct(product.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
-                <div className="row-gap">
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    style={{ flex: 1 }}
-                    onClick={() => setEditing({ ...product })}
-                  >
-                    <Pencil size={14} /> Изменить
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    title="Опубликовать / скрыть"
-                    onClick={() => saveProduct({ ...product, published: product.published === false })}
-                  >
-                    {product.published === false ? <Eye size={14} /> : <EyeOff size={14} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() => deleteProduct(product.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

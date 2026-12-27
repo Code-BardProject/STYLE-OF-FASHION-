@@ -35,6 +35,7 @@ import { AdminSliders } from '../ADMIN/Sliders.jsx';
 import { AdminOrders } from '../ADMIN/Orders.jsx';
 import { AdminAnalytics } from '../ADMIN/Analytics.jsx';
 import { AdminAccount } from '../ADMIN/Account.jsx';
+import { AdminPortal } from '../ADMIN/AdminPortal.jsx';
 
 export default function App() {
   const {
@@ -56,9 +57,48 @@ export default function App() {
   const [activeProduct, setActiveProduct] = useState(null);
   const [chatContext, setChatContext] = useState(null);
   const [accountInitialSection, setAccountInitialSection] = useState('profile');
+  const [adminPortalOpen, setAdminPortalOpen] = useState(false);
 
   const cartCount = state.cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
   const isAdmin = isAdminUser && state.mode === 'admin';
+
+  // Secret keyboard combination: Ctrl + Alt + A + D (layout-independent via e.code)
+  useEffect(() => {
+    const pressed = new Set();
+    const onKeyDown = (e) => {
+      if (e.code) pressed.add(e.code);
+      const hasCtrl = e.ctrlKey || pressed.has('ControlLeft') || pressed.has('ControlRight');
+      const hasAlt = e.altKey || pressed.has('AltLeft') || pressed.has('AltRight');
+      const hasA = pressed.has('KeyA');
+      const hasD = pressed.has('KeyD');
+      if (hasCtrl && hasAlt && hasA && hasD) {
+        e.preventDefault();
+        pressed.clear();
+        setActiveProduct(null);
+        setAdminPortalOpen(true);
+      }
+    };
+    const onKeyUp = (e) => {
+      if (e.code) pressed.delete(e.code);
+      if (!e.ctrlKey) {
+        pressed.delete('ControlLeft');
+        pressed.delete('ControlRight');
+      }
+      if (!e.altKey) {
+        pressed.delete('AltLeft');
+        pressed.delete('AltRight');
+      }
+    };
+    const onBlur = () => pressed.clear();
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   useEffect(() => {
     if (!firebaseUser && (userTab === 'orders' || userTab === 'account')) {
@@ -247,6 +287,7 @@ export default function App() {
               initialSection={accountInitialSection}
               chatContext={chatContext}
               onClearChatContext={() => setChatContext(null)}
+              onOpenProduct={setActiveProduct}
             />
           )}
           {!isAdmin && userTab === 'download' && <DownloadPage onNavigate={setUserTab} />}
@@ -290,8 +331,25 @@ export default function App() {
         </div>
       </nav>
 
-      <ProductDetailModal product={liveActiveProduct} onClose={() => setActiveProduct(null)} />
+      <ProductDetailModal
+        product={liveActiveProduct}
+        onClose={() => setActiveProduct(null)}
+        onAskQuestion={(ctx) => {
+          setChatContext(ctx);
+          setAccountInitialSection('contacts');
+          setUserTab('account');
+        }}
+      />
       <AuthModal onNavigate={handleAuthNavigate} />
+      <AdminPortal
+        open={adminPortalOpen}
+        onClose={() => setAdminPortalOpen(false)}
+        onEnterAdmin={() => {
+          updateState({ mode: 'admin' });
+          setAdminTab('products');
+          setAdminPortalOpen(false);
+        }}
+      />
 
       {!isAdmin && userLocked && (
         <SecurityLockGate

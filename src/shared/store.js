@@ -823,10 +823,11 @@ export function StoreProvider({ children }) {
 
   // Cart (persisted directly in Firestore users/{uid}/cart)
   const addToCart = useCallback(
-    async (product, quantity = 1, selectedFinish) => {
+    async (product, quantity = 1, selectedFinish, selectedFinishHex) => {
       const user = requireAuth();
       if (!user || !firestoreDb) return false;
       const finish = String(selectedFinish || product.finishName || 'Стандарт').trim().slice(0, 60);
+      const finishHexInt = hexToFirestoreInt(selectedFinishHex ?? product.finishHexInt ?? product.finishHex, '#EAE4D8');
       const safeProdId = safeFirestoreId(product.id, 'prod').slice(0, 64);
       const safeFinishId = safeFirestoreId(finish, 'std').slice(0, 40);
       const cartItemId = `${safeProdId}_${safeFinishId}`.slice(0, 120);
@@ -838,7 +839,7 @@ export function StoreProvider({ children }) {
           await updateDoc(ref, {
             quantity: nextQty,
             selectedFinish: finish,
-            selectedFinishHex: hexToFirestoreInt(product.finishHexInt ?? product.finishHex, '#EAE4D8'),
+            selectedFinishHex: finishHexInt,
             updatedAt: serverTimestamp(),
           });
         } else {
@@ -848,7 +849,7 @@ export function StoreProvider({ children }) {
             article: String(product.article || '').slice(0, 40),
             category: String(product.category || 'LOUNGE_HALL').slice(0, 40),
             selectedFinish: finish,
-            selectedFinishHex: hexToFirestoreInt(product.finishHexInt ?? product.finishHex, '#EAE4D8'),
+            selectedFinishHex: finishHexInt,
             unitPriceRub: Math.max(1, Math.trunc(Number(product.priceRub || 1))),
             quantity: Math.min(50, Math.max(1, Math.trunc(Number(quantity || 1)))),
             imageKey: String(product.imageKey || product.category || 'sofa').slice(0, 64),
@@ -1605,16 +1606,20 @@ export function StoreProvider({ children }) {
   }, [firebaseUser]);
 
   const sendChatMessage = useCallback(
-    async ({ chatId, subject, contextType = 'GENERAL', contextId = '', contextTitle = '', text, senderRole }) => {
+    async ({ chatId, subject, contextType = 'GENERAL', contextId = '', contextTitle = '', text }) => {
       const user = requireAuth();
       if (!user || !firestoreDb) return null;
       const clean = String(text || '').trim().slice(0, 1000);
       if (!clean) return null;
-      const effectiveRole = isAdminUser ? 'ADMIN' : 'CUSTOMER';
+      const effectiveAdmin = Boolean(
+        isAdminUser ||
+          (user.emailVerified && (user.email || '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase())
+      );
+      const effectiveRole = effectiveAdmin ? 'ADMIN' : 'CUSTOMER';
       const senderName =
         effectiveRole === 'ADMIN'
-          ? state.adminProfile.displayName || 'Администратор'
-          : state.userProfile.displayName || user.displayName || 'Покупатель';
+          ? state.adminProfile.displayName || user.displayName || 'Администратор'
+          : state.userProfile.displayName || user.displayName || user.email?.split('@')[0] || 'Покупатель';
       try {
         let targetId = chatId;
         if (!targetId) {
@@ -1624,21 +1629,28 @@ export function StoreProvider({ children }) {
           targetId = `${user.uid}_${suffix}`.slice(0, 120);
         }
         const chatRef = doc(firestoreDb, 'support_chats', targetId);
-        const chatSnap = await getDoc(chatRef);
-        if (!chatSnap.exists()) {
-          await setDoc(chatRef, {
-            userId: user.uid,
-            userName: senderName.slice(0, 80),
-            subject: String(subject || 'Чат с поддержкой').trim().slice(0, 140),
-            contextType: String(contextType || 'GENERAL').slice(0, 32),
-            contextId: String(contextId || '').slice(0, 128),
-            contextTitle: String(contextTitle || '').slice(0, 160),
-            lastMessage: clean.slice(0, 500),
-            unreadForAdmin: effectiveRole === 'CUSTOMER',
-            unreadForUser: effectiveRole === 'ADMIN',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+        const existsInState = state.supportChats.some((c) => c.id === targetId);
+        if (!existsInState && effectiveRole === 'CUSTOMER') {
+          try {
+            await setDoc(chatRef, {
+              userId: user.uid,
+              userName: senderName.slice(0, 80),
+              subject: String(subject || 'Чат с поддержкой').trim().slice(0, 140),
+              contextType: String(contextType || 'GENERAL').slice(0, 32),
+              contextId: String(contextId || '').slice(0, 128),
+              contextTitle: String(contextTitle || '').slice(0, 160),
+              lastMessage: clean.slice(0, 500),
+              unreadForAdmin: true,
+              unreadForUser: false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (createErr) {
+            // If chat already exists in Firestore (e.g. snapshot hasn't loaded yet), continue to add message
+            if (createErr?.code !== 'already-exists' && createErr?.code !== 'permission-denied') {
+              throw createErr;
+            }
+          }
         }
         await addDoc(collection(chatRef, 'messages'), {
           senderId: user.uid,
@@ -1674,6 +1686,7 @@ export function StoreProvider({ children }) {
       showToast,
       state.adminProfile.displayName,
       state.storeSettings?.paymentApiBaseUrl,
+      state.supportChats,
       state.userProfile.displayName,
     ]
   );
