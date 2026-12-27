@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Minus,
   Plus,
@@ -19,8 +19,11 @@ import { initOnlinePayment } from '../src/shared/paymentApi.js';
 export function UserCart({ onNavigate }) {
   const {
     state,
+    firebaseUser,
+    openAuthModal,
     updateCartQty,
     removeFromCart,
+    clearCart,
     createOrder,
     showToast,
     setPendingCheckoutUrl,
@@ -43,6 +46,22 @@ export function UserCart({ onNavigate }) {
   const [submitting, setSubmitting] = useState(false);
   const [orderResult, setOrderResult] = useState(null);
 
+  useEffect(() => {
+    if (!recipientName && state.userProfile.displayName) setRecipientName(state.userProfile.displayName);
+    if ((!recipientPhone || recipientPhone === '+374 ') && state.userProfile.phone) {
+      setRecipientPhone(state.userProfile.phone);
+    }
+    if (!recipientEmail && (state.userProfile.email || firebaseUser?.email)) {
+      setRecipientEmail(state.userProfile.email || firebaseUser?.email || '');
+    }
+    if (!addressText && state.userAddresses.length > 0) {
+      setAddressText(formatAddress(state.userAddresses.find((a) => a.primaryFlag) || state.userAddresses[0]));
+    }
+    if (!selectedShopId && state.storeAddresses.length > 0) {
+      setSelectedShopId(state.storeAddresses[0].id);
+    }
+  }, [state.userProfile, state.userAddresses, state.storeAddresses, firebaseUser, recipientName, recipientPhone, recipientEmail, addressText, selectedShopId]);
+
   const subtotal = useMemo(
     () => state.cart.reduce((sum, item) => sum + Number(item.unitPriceRub) * Number(item.quantity), 0),
     [state.cart]
@@ -61,7 +80,8 @@ export function UserCart({ onNavigate }) {
 
   const deliveryFee = useMemo(() => {
     if (fulfillmentType === 'PICKUP') return 0;
-    if (subtotal - discount >= Number(state.storeSettings.freeDeliveryThresholdRub || 0)) return 0;
+    const threshold = Number(state.storeSettings.freeDeliveryThresholdRub || 0);
+    if (threshold > 0 && subtotal - discount >= threshold) return 0;
     return Number(state.storeSettings.deliveryFeeRub || 0);
   }, [fulfillmentType, subtotal, discount, state.storeSettings]);
 
@@ -69,7 +89,7 @@ export function UserCart({ onNavigate }) {
 
   const applyPromo = () => {
     const code = promoInput.trim().toUpperCase();
-    const match = state.promoCodes.find((p) => p.code.toUpperCase() === code && p.active);
+    const match = state.promoCodes.find((p) => String(p.code || '').toUpperCase() === code && p.active);
     if (!match) {
       showToast('Промокод не найден или неактивен', 'error');
       return;
@@ -84,9 +104,13 @@ export function UserCart({ onNavigate }) {
 
   const handleCheckout = async (e) => {
     e.preventDefault();
+    if (!firebaseUser) {
+      openAuthModal();
+      return;
+    }
     if (state.cart.length === 0) return;
-    if (!recipientName.trim() || !recipientPhone.trim()) {
-      showToast('Укажите имя и телефон получателя', 'error');
+    if (!recipientName.trim() || recipientPhone.replace(/\D/g, '').length < 6) {
+      showToast('Укажите имя и корректный телефон получателя', 'error');
       return;
     }
     if (fulfillmentType === 'DELIVERY' && !addressText.trim()) {
@@ -96,7 +120,7 @@ export function UserCart({ onNavigate }) {
 
     const shop = state.storeAddresses.find((s) => s.id === selectedShopId) || state.storeAddresses[0];
     setSubmitting(true);
-    const created = await createOrder({
+    const res = await createOrder({
       fulfillmentType,
       recipientName: recipientName.trim(),
       recipientPhone: recipientPhone.trim(),
@@ -121,6 +145,12 @@ export function UserCart({ onNavigate }) {
         unitPriceRub: c.unitPriceRub,
       })),
     });
+
+    if (!res?.ok || !res.order) {
+      setSubmitting(false);
+      return;
+    }
+    const created = res.order;
 
     let paymentInfo = null;
     if (paymentMethod === 'IDRAM' || paymentMethod === 'AMERIABANK') {
@@ -194,7 +224,14 @@ export function UserCart({ onNavigate }) {
           <div className="page-kicker">Покупки и оформление</div>
           <h1 className="page-title">Корзина</h1>
         </div>
-        <span className="pill">{state.cart.reduce((s, i) => s + i.quantity, 0)} шт.</span>
+        <div className="row-gap">
+          <span className="pill">{state.cart.reduce((s, i) => s + i.quantity, 0)} шт.</span>
+          {state.cart.length > 0 && (
+            <button type="button" className="btn btn-danger btn-sm" onClick={() => clearCart()}>
+              <Trash2 size={14} /> Очистить
+            </button>
+          )}
+        </div>
       </div>
 
       {state.cart.length === 0 ? (
@@ -210,10 +247,12 @@ export function UserCart({ onNavigate }) {
       ) : (
         <div className="grid-2" style={{ alignItems: 'start' }}>
           <div className="stack-md">
-            {state.cart.map((item) => (
+            {state.cart.map((item) => {
+              const linkedProduct = state.products.find((p) => p.id === item.productId);
+              return (
               <div key={item.id} className="card row-between" style={{ flexWrap: 'nowrap' }}>
                 <img
-                  src={getProductImage(item)}
+                  src={getProductImage(linkedProduct || item)}
                   alt={item.title}
                   style={{ width: 76, height: 76, borderRadius: 12, objectFit: 'cover' }}
                 />
@@ -243,7 +282,8 @@ export function UserCart({ onNavigate }) {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
 
             <div className="card stack-sm">
               <div className="row-gap">

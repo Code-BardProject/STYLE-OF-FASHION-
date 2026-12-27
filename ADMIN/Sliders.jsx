@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Plus, Pencil, Trash2, Upload } from 'lucide-react';
+import { Plus, Pencil, Trash2, Upload, Eye, EyeOff } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
 import { SLIDER_CTA_ACTIONS, FURNITURE_CATEGORIES } from '../src/shared/constants.js';
 import { APP_IMAGES } from '../src/shared/assets.js';
 import { localizedLabel } from '../src/shared/i18n.js';
+import { compressImageToDataUri } from '../src/shared/firestoreAdapters.js';
 
 const EMPTY_SLIDE = {
   id: '',
@@ -15,6 +16,8 @@ const EMPTY_SLIDE = {
   discountBadge: '',
   ctaLabel: 'Открыть каталог',
   ctaAction: 'CATALOG_ALL',
+  ctaProductId: '',
+  ctaProductTitle: '',
   ctaCategory: '',
   ctaPromoCode: '',
   ctaExternalUrl: '',
@@ -26,31 +29,38 @@ const EMPTY_SLIDE = {
 export function AdminSliders() {
   const { state, saveSlider, deleteSlider, showToast } = useStore();
   const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
 
-  const handleImage = (e) => {
+  const handleImage = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2_000_000) {
-      showToast('Выберите изображение до 2 МБ', 'warning');
+    if (file.size > 10_000_000) {
+      showToast('Выберите изображение до 10 МБ', 'warning');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => setEditing((prev) => ({ ...prev, backgroundImageData: String(reader.result || '') }));
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageToDataUri(file, 1280, 205000);
+      setEditing((prev) => ({ ...prev, backgroundImageData: compressed }));
+      showToast('Баннер подготовлен для загрузки в Firebase', 'info');
+    } catch (err) {
+      showToast(err?.message || 'Не удалось обработать баннер', 'error');
+    }
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!editing.headingText.trim()) {
       showToast('Введите заголовок баннера', 'error');
       return;
     }
-    saveSlider({
+    setSaving(true);
+    const ok = await saveSlider({
       ...editing,
       slideDurationSeconds: Math.min(15, Math.max(10, Number(editing.slideDurationSeconds || 12))),
       sortOrder: Number(editing.sortOrder || 0),
     });
-    setEditing(null);
+    setSaving(false);
+    if (ok) setEditing(null);
   };
 
   return (
@@ -140,6 +150,39 @@ export function AdminSliders() {
                   </select>
                 </div>
               )}
+              {editing.ctaAction === 'PRODUCT' && (
+                <div className="field">
+                  <label>Товар для перехода</label>
+                  <select
+                    className="select"
+                    value={editing.ctaProductId || ''}
+                    onChange={(e) => {
+                      const prod = state.products.find((p) => p.id === e.target.value);
+                      setEditing({
+                        ...editing,
+                        ctaProductId: e.target.value,
+                        ctaProductTitle: prod?.title || '',
+                      });
+                    }}
+                  >
+                    <option value="">Выберите товар...</option>
+                    {state.products.map((p) => (
+                      <option key={p.id} value={p.id}>{p.title}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {editing.ctaAction === 'PROMO_CART' && (
+                <div className="field">
+                  <label>Промокод</label>
+                  <input
+                    className="input"
+                    placeholder="Например, STYLE15"
+                    value={editing.ctaPromoCode || ''}
+                    onChange={(e) => setEditing({ ...editing, ctaPromoCode: e.target.value.toUpperCase() })}
+                  />
+                </div>
+              )}
               {editing.ctaAction === 'EXTERNAL_URL' && (
                 <div className="field">
                   <label>URL (https://...)</label>
@@ -184,10 +227,21 @@ export function AdminSliders() {
             </div>
 
             <div className="row-between">
-              <label className="btn btn-outline btn-sm">
-                <Upload size={14} /> Загрузить баннер
-                <input type="file" accept="image/*" hidden onChange={handleImage} />
-              </label>
+              <div className="row-gap">
+                <label className="btn btn-outline btn-sm">
+                  <Upload size={14} /> Загрузить баннер
+                  <input type="file" accept="image/*" hidden onChange={handleImage} />
+                </label>
+                {editing.backgroundImageData && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => setEditing({ ...editing, backgroundImageData: '' })}
+                  >
+                    Убрать баннер
+                  </button>
+                )}
+              </div>
               <label className="row-gap" style={{ cursor: 'pointer' }}>
                 <input
                   type="checkbox"
@@ -200,41 +254,57 @@ export function AdminSliders() {
 
             <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-outline" onClick={() => setEditing(null)}>Отмена</button>
-              <button type="submit" className="btn btn-accent">Сохранить слайд</button>
+              <button type="submit" className="btn btn-accent" disabled={saving}>
+                {saving ? 'Сохранение...' : 'Сохранить слайд'}
+              </button>
             </div>
           </form>
         </div>
       )}
 
       <div className="stack-md">
-        {state.sliders.map((slide) => (
-          <div key={slide.id} className="card row-between" style={{ flexWrap: 'nowrap' }}>
-            <img
-              src={slide.backgroundImageData || APP_IMAGES[slide.imageKey] || APP_IMAGES.hero}
-              alt={slide.headingText}
-              style={{ width: 120, height: 76, objectFit: 'cover', borderRadius: 12 }}
-            />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="row-gap">
-                <strong>{slide.headingText}</strong>
-                <span className={`pill ${slide.published ? 'pill-success' : ''}`}>
-                  {slide.published ? 'Опубликован' : 'Скрыт'}
-                </span>
-              </div>
-              <div className="hint-text">
-                {slide.ctaLabel} → {slide.ctaAction} · {slide.slideDurationSeconds || 12} сек
-              </div>
-            </div>
-            <div className="row-gap">
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditing({ ...slide })}>
-                <Pencil size={14} />
-              </button>
-              <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteSlider(slide.id)}>
-                <Trash2 size={14} />
-              </button>
-            </div>
+        {state.sliders.length === 0 ? (
+          <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+            <p className="hint-text">Слайды ещё не созданы. Добавьте первый баннер — он появится на сайте и в мобильном приложении.</p>
           </div>
-        ))}
+        ) : (
+          state.sliders.map((slide) => (
+            <div key={slide.id} className="card row-between" style={{ flexWrap: 'nowrap' }}>
+              <img
+                src={slide.backgroundImageData || APP_IMAGES[slide.imageKey] || APP_IMAGES.hero}
+                alt={slide.headingText}
+                style={{ width: 120, height: 76, objectFit: 'cover', borderRadius: 12 }}
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="row-gap">
+                  <strong>{slide.headingText}</strong>
+                  <span className={`pill ${slide.published ? 'pill-success' : ''}`}>
+                    {slide.published ? 'Опубликован' : 'Скрыт'}
+                  </span>
+                </div>
+                <div className="hint-text">
+                  {slide.ctaLabel} → {slide.ctaAction} · {slide.slideDurationSeconds || 12} сек
+                </div>
+              </div>
+              <div className="row-gap">
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditing({ ...slide })}>
+                  <Pencil size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  title="Опубликовать / скрыть"
+                  onClick={() => saveSlider({ ...slide, published: slide.published === false })}
+                >
+                  {slide.published === false ? <Eye size={14} /> : <EyeOff size={14} />}
+                </button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteSlider(slide.id)}>
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

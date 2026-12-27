@@ -5,10 +5,10 @@ import { ORDER_STATUSES, PAYMENT_STATUSES, formatAmd } from '../src/shared/const
 import { localizedLabel } from '../src/shared/i18n.js';
 
 export function UserOrders({ onOpenChat }) {
-  const { state, cancelOrder, addToCart, showToast } = useStore();
+  const { state, firebaseUser, openAuthModal, cancelOrder, addToCart, showToast } = useStore();
 
-  const reorder = (order) => {
-    order.items.forEach((line) => {
+  const reorder = async (order) => {
+    for (const line of order.items) {
       const prod =
         state.products.find((p) => p.id === line.productId) || {
           id: line.productId,
@@ -18,10 +18,27 @@ export function UserOrders({ onOpenChat }) {
           imageKey: 'sofa',
           finishName: line.selectedFinish,
         };
-      addToCart(prod, line.quantity, line.selectedFinish);
-    });
+      await addToCart(prod, line.quantity, line.selectedFinish);
+    }
     showToast(`Товары из заказа ${order.orderNumber} добавлены в корзину`, 'success');
   };
+
+  if (!firebaseUser) {
+    return (
+      <div className="page">
+        <div className="card stack-sm" style={{ textAlign: 'center', padding: 40 }}>
+          <Package size={36} style={{ margin: '0 auto', color: 'var(--ink-muted)' }} />
+          <h3>Войдите в аккаунт</h3>
+          <p className="hint-text">История заказов загружается напрямую из Firebase.</p>
+          <div>
+            <button type="button" className="btn btn-accent" onClick={openAuthModal}>
+              Войти / Регистрация
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="page">
@@ -58,7 +75,7 @@ export function UserOrders({ onOpenChat }) {
                   <div>
                     <strong style={{ fontSize: 17 }}>{order.orderNumber}</strong>
                     <div className="hint-text">
-                      {new Date(order.createdAt).toLocaleString('ru-RU')} · {order.paymentMethod}
+                      {order.createdAt ? new Date(order.createdAt).toLocaleString('ru-RU') : '—'} · {order.paymentMethod}
                     </div>
                   </div>
                   <div className="row-gap">

@@ -4,6 +4,7 @@ import { useStore } from '../src/shared/store.js';
 import { FURNITURE_CATEGORIES, formatAmd } from '../src/shared/constants.js';
 import { getProductImage } from '../src/shared/assets.js';
 import { localizedLabel } from '../src/shared/i18n.js';
+import { compressImageToDataUri } from '../src/shared/firestoreAdapters.js';
 
 const EMPTY_PRODUCT = {
   id: '',
@@ -24,6 +25,7 @@ const EMPTY_PRODUCT = {
   imageKey: 'sofa',
   coverImageData: '',
   finishName: 'Тёплый беж',
+  finishHex: '#EAE4D8',
   pickupToday: true,
   deliveryDays: '1–3 дня',
   description: '',
@@ -34,6 +36,7 @@ export function AdminProducts() {
   const { state, saveProduct, deleteProduct, showToast } = useStore();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -47,27 +50,30 @@ export function AdminProducts() {
     });
   }, [state.products, search]);
 
-  const handleImagePick = (e) => {
+  const handleImagePick = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2_000_000) {
-      showToast('Выберите изображение до 2 МБ', 'warning');
+    if (file.size > 10_000_000) {
+      showToast('Выберите изображение до 10 МБ', 'warning');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setEditing((prev) => ({ ...prev, coverImageData: String(reader.result || '') }));
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageToDataUri(file, 960, 205000);
+      setEditing((prev) => ({ ...prev, coverImageData: compressed, mediaCount: 1 }));
+      showToast('Фото подготовлено для загрузки в Firebase', 'info');
+    } catch (err) {
+      showToast(err?.message || 'Не удалось обработать изображение', 'error');
+    }
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!editing.title.trim()) {
       showToast('Введите название товара', 'error');
       return;
     }
-    saveProduct({
+    setSaving(true);
+    const ok = await saveProduct({
       ...editing,
       priceRub: Number(editing.priceRub || 0),
       oldPriceRub: Number(editing.oldPriceRub || 0),
@@ -76,7 +82,8 @@ export function AdminProducts() {
       depthCm: Number(editing.depthCm || 80),
       heightCm: Number(editing.heightCm || 75),
     });
-    setEditing(null);
+    setSaving(false);
+    if (ok) setEditing(null);
   };
 
   return (
@@ -184,6 +191,88 @@ export function AdminProducts() {
                   onChange={(e) => setEditing({ ...editing, badge: e.target.value })}
                 />
               </div>
+              <div className="field">
+                <label>Ширина (см)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={2000}
+                  value={editing.widthCm}
+                  onChange={(e) => setEditing({ ...editing, widthCm: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Глубина (см)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={2000}
+                  value={editing.depthCm}
+                  onChange={(e) => setEditing({ ...editing, depthCm: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Высота (см)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={2000}
+                  value={editing.heightCm}
+                  onChange={(e) => setEditing({ ...editing, heightCm: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Срок доставки</label>
+                <input
+                  className="input"
+                  value={editing.deliveryDays || ''}
+                  onChange={(e) => setEditing({ ...editing, deliveryDays: e.target.value })}
+                  placeholder="1–3 дня"
+                />
+              </div>
+              <div className="field">
+                <label>Материал каркаса</label>
+                <input
+                  className="input"
+                  value={editing.frameMaterial || ''}
+                  onChange={(e) => setEditing({ ...editing, frameMaterial: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Обивка / покрытие</label>
+                <input
+                  className="input"
+                  value={editing.upholsteryMaterial || ''}
+                  onChange={(e) => setEditing({ ...editing, upholsteryMaterial: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Название оттенка / отделки</label>
+                <input
+                  className="input"
+                  value={editing.finishName || ''}
+                  onChange={(e) => setEditing({ ...editing, finishName: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Цвет отделки (HEX)</label>
+                <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
+                  <input
+                    type="color"
+                    value={editing.finishHex || '#EAE4D8'}
+                    onChange={(e) => setEditing({ ...editing, finishHex: e.target.value, finishHexInt: undefined })}
+                    style={{ width: 44, height: 38, padding: 2, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', cursor: 'pointer' }}
+                  />
+                  <input
+                    className="input"
+                    value={editing.finishHex || '#EAE4D8'}
+                    onChange={(e) => setEditing({ ...editing, finishHex: e.target.value, finishHexInt: undefined })}
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="field">
@@ -204,11 +293,35 @@ export function AdminProducts() {
               />
             </div>
 
+            <div className="product-preview-box">
+              <img
+                src={getProductImage(editing)}
+                alt="Предпросмотр товара"
+                style={{ width: 88, height: 70, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--border)' }}
+              />
+              <div className="stack-sm" style={{ gap: 6, flex: 1 }}>
+                <div className="hint-text">
+                  {editing.coverImageData ? 'Загружено пользовательское фото (сжато под лимит Firebase).' : 'Используется изображение по умолчанию для категории.'}
+                </div>
+                <div className="row-gap">
+                  <label className="btn btn-outline btn-sm">
+                    <Upload size={14} /> Загрузить фото
+                    <input type="file" accept="image/*" hidden onChange={handleImagePick} />
+                  </label>
+                  {editing.coverImageData && (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => setEditing({ ...editing, coverImageData: '', mediaCount: 0 })}
+                    >
+                      Убрать фото
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <div className="row-between">
-              <label className="btn btn-outline btn-sm">
-                <Upload size={14} /> Загрузить фото
-                <input type="file" accept="image/*" hidden onChange={handleImagePick} />
-              </label>
               <label className="row-gap" style={{ cursor: 'pointer' }}>
                 <input
                   type="checkbox"
@@ -223,7 +336,7 @@ export function AdminProducts() {
                   checked={editing.published}
                   onChange={(e) => setEditing({ ...editing, published: e.target.checked })}
                 />
-                <span>Опубликован</span>
+                <span>Опубликован (виден на сайте и в APK)</span>
               </label>
             </div>
 
@@ -231,63 +344,69 @@ export function AdminProducts() {
               <button type="button" className="btn btn-outline" onClick={() => setEditing(null)}>
                 Отмена
               </button>
-              <button type="submit" className="btn btn-accent">
-                Сохранить товар
+              <button type="submit" className="btn btn-accent" disabled={saving}>
+                {saving ? 'Сохранение...' : 'Сохранить товар'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      <div className="grid-products">
-        {list.map((product) => (
-          <article key={product.id} className="product-card">
-            <div className="product-media">
-              <img src={getProductImage(product)} alt={product.title} />
-              <span className="product-badge">
-                {product.published === false ? 'Скрыт' : 'В продаже'}
-              </span>
-            </div>
-            <div className="product-body">
-              <div className="product-title">{product.title}</div>
-              <div className="product-sub">
-                {product.article || '—'} · Остаток: {product.stockCount ?? 0} шт.
+      {list.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+          <p className="hint-text">Товаров пока нет. Нажмите «Добавить товар», чтобы опубликовать позицию сразу на сайте и в приложении.</p>
+        </div>
+      ) : (
+        <div className="grid-products">
+          {list.map((product) => (
+            <article key={product.id} className="product-card">
+              <div className="product-media">
+                <img src={getProductImage(product)} alt={product.title} />
+                <span className="product-badge">
+                  {product.published === false ? 'Скрыт' : 'В продаже'}
+                </span>
               </div>
-              <div className="price-row">
-                <span className="price-now">{formatAmd(product.priceRub)}</span>
-                {Number(product.oldPriceRub) > Number(product.priceRub) && (
-                  <span className="price-old">{formatAmd(product.oldPriceRub)}</span>
-                )}
+              <div className="product-body">
+                <div className="product-title">{product.title}</div>
+                <div className="product-sub">
+                  {product.article || '—'} · Остаток: {product.stockCount ?? 0} шт.
+                </div>
+                <div className="price-row">
+                  <span className="price-now">{formatAmd(product.priceRub)}</span>
+                  {Number(product.oldPriceRub) > Number(product.priceRub) && (
+                    <span className="price-old">{formatAmd(product.oldPriceRub)}</span>
+                  )}
+                </div>
+                <div className="row-gap">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => setEditing({ ...product })}
+                  >
+                    <Pencil size={14} /> Изменить
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    title="Опубликовать / скрыть"
+                    onClick={() => saveProduct({ ...product, published: product.published === false })}
+                  >
+                    {product.published === false ? <Eye size={14} /> : <EyeOff size={14} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => deleteProduct(product.id)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
-              <div className="row-gap">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  style={{ flex: 1 }}
-                  onClick={() => setEditing({ ...product })}
-                >
-                  <Pencil size={14} /> Изменить
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  title="Опубликовать / скрыть"
-                  onClick={() => saveProduct({ ...product, published: product.published === false })}
-                >
-                  {product.published === false ? <Eye size={14} /> : <EyeOff size={14} />}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  onClick={() => deleteProduct(product.id)}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
+            </article>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

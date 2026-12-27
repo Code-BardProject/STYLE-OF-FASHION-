@@ -1,4 +1,5 @@
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'tarukian71@gmail.com';
+export const PUBLIC_SITE_URL = 'https://fashionstylee.duckdns.org';
 export const DEFAULT_BACKEND_URL = (import.meta.env.VITE_PAYMENT_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
 export const FURNITURE_CATEGORIES = [

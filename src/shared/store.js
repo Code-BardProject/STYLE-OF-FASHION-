@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useCallback,
+} from 'react';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   detectCardBrand,
@@ -8,17 +15,48 @@ import {
   firestoreDb,
   isFirebaseConfigured,
   signInWithGoogleFirebase,
+  signInWithGoogleRedirectFirebase,
+  consumeGoogleRedirectResult,
+  signInWithEmailFirebase,
+  registerWithEmailFirebase,
+  resendVerificationEmailFirebase,
+  resetPasswordFirebase,
   signOutFirebase,
   subscribeFirebaseAuth,
+  formatFirebaseError,
 } from './firebase.js';
+import {
+  notifyAdminChatMail,
+  notifyRegistrationWelcomeMail,
+  requestPasswordResetMail,
+} from './mailApi.js';
+import {
+  buildOrderPayload,
+  buildProductPayload,
+  buildPromoPayload,
+  buildSliderPayload,
+  buildStoreAddressPayload,
+  buildStoreSettingsPayload,
+  hexToFirestoreInt,
+  normalizeMaskedCardBrand,
+  normalizeOrderDoc,
+  normalizeProductDoc,
+  normalizeSliderDoc,
+  normalizeStoreAddressDoc,
+  safeFirestoreId,
+  tsToIso,
+} from './firestoreAdapters.js';
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   onSnapshot,
   setDoc,
   updateDoc,
   deleteDoc,
   addDoc,
+  writeBatch,
   serverTimestamp,
   query,
   where,
@@ -26,222 +64,12 @@ import {
 import { playNotificationSound } from './sound.js';
 import { dispatchOrderPush } from './paymentApi.js';
 
-const STORAGE_KEY = 'stilmody_web_state_v1';
+const PREFS_STORAGE_KEY = 'stilmody_web_prefs_v2';
 
-const DEFAULT_STATE = {
+const DEFAULT_PREFS = {
   theme: 'light',
   lang: 'ru',
-  mode: 'user', // 'user' | 'admin'
   backendUrl: '',
-  currentUser: null,
-  products: [
-    {
-      id: 'prod_sofa_nordic',
-      title: 'Диван «Арарат» 3-местный',
-      subtitle: 'Велюр антикоготь, каркас массив дуба',
-      article: 'SM-1001',
-      category: 'LOUNGE_HALL',
-      subCategory: 'Диван',
-      priceRub: 295000,
-      oldPriceRub: 349000,
-      stockCount: 8,
-      widthCm: 235,
-      depthCm: 96,
-      heightCm: 84,
-      frameMaterial: 'Массив дуба',
-      upholsteryMaterial: 'Велюр букле',
-      badge: 'Хит продаж',
-      imageKey: 'sofa',
-      finishName: 'Тёплый песок',
-      finishHex: '#EAE4D8',
-      pickupToday: true,
-      deliveryDays: '1–2 дня',
-      description: 'Флагманский диван с мягкой ортопедической посадкой и съёмными чехлами.',
-      published: true,
-    },
-    {
-      id: 'prod_chair_velvet',
-      title: 'Кресло «Сюник» лаунж',
-      subtitle: 'Опоры из матовой латуни и ореха',
-      article: 'SM-2042',
-      category: 'LIVING_ROOM',
-      subCategory: 'Кресло-качалка',
-      priceRub: 118000,
-      oldPriceRub: 0,
-      stockCount: 14,
-      widthCm: 78,
-      depthCm: 82,
-      heightCm: 79,
-      frameMaterial: 'Орех, сталь',
-      upholsteryMaterial: 'Рогожка премиум',
-      badge: 'Новинка',
-      imageKey: 'chair',
-      finishName: 'Терракота',
-      finishHex: '#C85A32',
-      pickupToday: true,
-      deliveryDays: 'Сегодня',
-      description: 'Эргономичное акцентное кресло для гостиной или кабинета.',
-      published: true,
-    },
-    {
-      id: 'prod_table_oak',
-      title: 'Стол обеденный «Дилижан»',
-      subtitle: 'Цельный слэб дуба, 6 персон',
-      article: 'SM-3015',
-      category: 'KITCHEN',
-      subCategory: 'Настенная и подвесная мебель',
-      priceRub: 215000,
-      oldPriceRub: 245000,
-      stockCount: 5,
-      widthCm: 190,
-      depthCm: 95,
-      heightCm: 76,
-      frameMaterial: 'Массив дуба',
-      upholsteryMaterial: 'Масло-воск',
-      badge: 'Акция −12%',
-      imageKey: 'table',
-      finishName: 'Натуральный дуб',
-      finishHex: '#A67C46',
-      pickupToday: false,
-      deliveryDays: '2–4 дня',
-      description: 'Устойчивый обеденный стол с ручной обработкой кромки.',
-      published: true,
-    },
-    {
-      id: 'prod_bed_calm',
-      title: 'Кровать «Севан» 180×200',
-      subtitle: 'Мягкое изголовье и короб для белья',
-      article: 'SM-4008',
-      category: 'BEDROOM',
-      subCategory: 'Кровать',
-      priceRub: 268000,
-      oldPriceRub: 0,
-      stockCount: 6,
-      widthCm: 198,
-      depthCm: 218,
-      heightCm: 112,
-      frameMaterial: 'Берёзовая фанера, массив',
-      upholsteryMaterial: 'Микровелюр',
-      badge: '',
-      imageKey: 'bed',
-      finishName: 'Шалфей',
-      finishHex: '#4A6B57',
-      pickupToday: true,
-      deliveryDays: '1–3 дня',
-      description: 'Тихий подъёмный механизм и дышащая обивка изголовья.',
-      published: true,
-    },
-  ],
-  sliders: [
-    {
-      id: 'slide_1',
-      mediaType: 'IMAGE',
-      backgroundImageData: '',
-      imageKey: 'hero',
-      headingText: 'Коллекция «Тёплый Ереван 2026»',
-      descriptionText: 'Натуральный дуб, мягкий букле и доставка в день заказа по всему городу.',
-      discountBadge: '−15% по промокоду STYLE15',
-      ctaLabel: 'Открыть каталог',
-      ctaAction: 'CATALOG_ALL',
-      ctaPromoCode: 'STYLE15',
-      slideDurationSeconds: 12,
-      sortOrder: 0,
-      published: true,
-    },
-    {
-      id: 'slide_2',
-      mediaType: 'IMAGE',
-      backgroundImageData: '',
-      imageKey: 'sofa',
-      headingText: 'Диваны, в которые хочется возвращаться',
-      descriptionText: 'Гарантия каркаса 5 лет и бесплатный подъём при заказе от 200 000 ֏.',
-      discountBadge: 'Самовывоз сегодня',
-      ctaLabel: 'Смотреть акции',
-      ctaAction: 'CATALOG_DISCOUNTS',
-      slideDurationSeconds: 12,
-      sortOrder: 1,
-      published: true,
-    },
-  ],
-  storeSettings: {
-    storeName: 'Стиль Моды',
-    supportPhone: '+374 99 000-000',
-    supportEmail: 'care@stilmody.am',
-    freeDeliveryThresholdRub: 200000,
-    deliveryFeeRub: 6000,
-    promoCodeLabel: 'STYLE15',
-    globalDiscountPercent: 0,
-    promoEnabled: true,
-    whatsapp: '+37499000000',
-    viber: '+37499000000',
-    telegram: '@stilmody_am',
-    instagram: '@stilmody.am',
-    facebook: '',
-    youtube: '',
-    tiktok: '',
-  },
-  storeAddresses: [
-    {
-      id: 'shop_yerevan_center',
-      name: 'Флагманский шоурум «Стиль Моды»',
-      country: 'Армения',
-      region: 'Ереван',
-      city: 'Ереван',
-      street: 'пр. Маштоца',
-      building: '24',
-      floor: '1',
-      number: '101',
-    },
-  ],
-  promoCodes: [
-    {
-      id: 'STYLE15',
-      code: 'STYLE15',
-      description: 'Скидка 15% на первый онлайн-заказ',
-      discountPercent: 15,
-      minOrderRub: 50000,
-      startsAtLabel: '01.12.2026',
-      endsAtLabel: '31.01.2027',
-      active: true,
-    },
-  ],
-  userProfile: {
-    displayName: 'Покупатель',
-    email: '',
-    phone: '+374 99 ',
-    avatarDataUri: '',
-    defaultAddress: '',
-    preferredShowroomId: 'shop_yerevan_center',
-  },
-  adminProfile: {
-    displayName: 'Администратор',
-    firstName: '',
-    lastName: '',
-    email: BOOTSTRAPPED_ADMIN_EMAIL,
-    roleTitle: 'Управляющий магазином',
-    phone: '+374 99 000-000',
-    branchShowroomId: 'shop_yerevan_center',
-    avatarDataUri: '',
-  },
-  userAddresses: [],
-  userCards: [],
-  adminPayoutCards: [],
-  favorites: [],
-  cart: [],
-  orders: [],
-  reviews: [],
-  supportChats: [],
-  developerFeedback: [],
-  notifications: [
-    {
-      id: 'welcome_1',
-      title: 'Добро пожаловать в «Стиль Моды»',
-      body: 'Каталог, корзина, личный кабинет и панель ADMIN готовы к работе.',
-      time: 'Только что',
-      read: false,
-      target: 'user',
-    },
-  ],
   soundPrefs: {
     enabled: true,
     vibrate: true,
@@ -259,7 +87,7 @@ const DEFAULT_STATE = {
     pinHash: '',
     pinLength: 4,
     biometricEnabled: false,
-    biometricMode: 'fingerprint', // 'fingerprint' | 'face'
+    biometricMode: 'fingerprint',
     biometricCredentialId: '',
     autoLockMinutes: 5,
   },
@@ -268,68 +96,147 @@ const DEFAULT_STATE = {
     pinHash: '',
     pinLength: 4,
     biometricEnabled: false,
-    biometricMode: 'face', // 'fingerprint' | 'face'
+    biometricMode: 'face',
     biometricCredentialId: '',
     autoLockMinutes: 2,
   },
 };
 
-function loadInitialState() {
-  const urlMode = (() => {
-    try {
-      const m = new URLSearchParams(window.location.search).get('mode');
-      return m === 'admin' || m === 'user' ? m : null;
-    } catch {
-      return null;
-    }
-  })();
+const EMPTY_DATA = {
+  mode: 'user',
+  currentUser: null,
+  products: [],
+  sliders: [],
+  storeSettings: {
+    storeName: 'Стиль Моды',
+    supportPhone: '',
+    supportEmail: '',
+    freeDeliveryThresholdRub: 0,
+    deliveryFeeRub: 0,
+    promoCodeLabel: '',
+    globalDiscountPercent: 0,
+    promoEnabled: false,
+    whatsapp: '',
+    viber: '',
+    telegram: '',
+    facebook: '',
+    instagram: '',
+    pinterest: '',
+    youtube: '',
+    linkedin: '',
+    tiktok: '',
+  },
+  storeAddresses: [],
+  promoCodes: [],
+  userProfile: {
+    displayName: '',
+    email: '',
+    phone: '',
+    avatarDataUri: '',
+    country: '',
+    region: '',
+    city: '',
+    village: '',
+    street: '',
+    houseNumber: '',
+    houseDrop: '',
+    building: '',
+    floor: '',
+    apartment: '',
+    defaultAddress: '',
+    preferredShowroomId: '',
+  },
+  adminProfile: {
+    displayName: '',
+    firstName: '',
+    lastName: '',
+    email: '',
+    roleTitle: 'Управляющий',
+    phone: '',
+    branchShowroomId: '',
+    avatarDataUri: '',
+  },
+  userAddresses: [],
+  userCards: [],
+  adminPayoutCards: [],
+  favorites: [],
+  cart: [],
+  orders: [],
+  reviews: [],
+  supportChats: [],
+  developerFeedback: [],
+  notifications: [],
+};
 
+function loadPrefs() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return urlMode ? { ...DEFAULT_STATE, mode: urlMode } : DEFAULT_STATE;
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw);
     return {
-      ...DEFAULT_STATE,
-      ...parsed,
-      mode: urlMode || parsed.mode || DEFAULT_STATE.mode,
-      storeSettings: { ...DEFAULT_STATE.storeSettings, ...(parsed.storeSettings || {}) },
-      userProfile: { ...DEFAULT_STATE.userProfile, ...(parsed.userProfile || {}) },
-      adminProfile: { ...DEFAULT_STATE.adminProfile, ...(parsed.adminProfile || {}) },
-      soundPrefs: { ...DEFAULT_STATE.soundPrefs, ...(parsed.soundPrefs || {}) },
-      adminSoundPrefs: { ...DEFAULT_STATE.adminSoundPrefs, ...(parsed.adminSoundPrefs || {}) },
-      userSecurity: { ...DEFAULT_STATE.userSecurity, ...(parsed.userSecurity || {}) },
-      adminSecurity: { ...DEFAULT_STATE.adminSecurity, ...(parsed.adminSecurity || {}) },
+      ...DEFAULT_PREFS,
+      theme: parsed.theme === 'dark' ? 'dark' : 'light',
+      lang: ['ru', 'hy', 'en'].includes(parsed.lang) ? parsed.lang : 'ru',
+      backendUrl: typeof parsed.backendUrl === 'string' ? parsed.backendUrl : '',
+      soundPrefs: { ...DEFAULT_PREFS.soundPrefs, ...(parsed.soundPrefs || {}) },
+      adminSoundPrefs: { ...DEFAULT_PREFS.adminSoundPrefs, ...(parsed.adminSoundPrefs || {}) },
+      userSecurity: { ...DEFAULT_PREFS.userSecurity, ...(parsed.userSecurity || {}) },
+      adminSecurity: { ...DEFAULT_PREFS.adminSecurity, ...(parsed.adminSecurity || {}) },
     };
   } catch {
-    return urlMode ? { ...DEFAULT_STATE, mode: urlMode } : DEFAULT_STATE;
+    return DEFAULT_PREFS;
   }
 }
 
 const StoreContext = createContext(null);
 
 export function StoreProvider({ children }) {
-  const [state, setState] = useState(loadInitialState);
+  const [state, setState] = useState(() => ({ ...EMPTY_DATA, ...loadPrefs() }));
   const [toast, setToast] = useState(null);
   const [firebaseUser, setFirebaseUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [catalogRequiresAuth, setCatalogRequiresAuth] = useState(false);
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [userLocked, setUserLocked] = useState(false);
   const [adminLocked, setAdminLocked] = useState(false);
   const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState('');
+  const [activeChatMessages, setActiveChatMessages] = useState({});
+  const [productReviewsMap, setProductReviewsMap] = useState({});
 
-  // Persist to localStorage
+  // Persist ONLY client UI preferences (never mock/fake store data)
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const prefs = {
+        theme: state.theme,
+        lang: state.lang,
+        backendUrl: state.backendUrl,
+        soundPrefs: state.soundPrefs,
+        adminSoundPrefs: state.adminSoundPrefs,
+        userSecurity: state.userSecurity,
+        adminSecurity: state.adminSecurity,
+      };
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {
-      // Ignore quota errors
+      // ignore quota
     }
-  }, [state]);
+  }, [
+    state.theme,
+    state.lang,
+    state.backendUrl,
+    state.soundPrefs,
+    state.adminSoundPrefs,
+    state.userSecurity,
+    state.adminSecurity,
+  ]);
 
-  // Apply theme to <html>
+  // Apply light/dark theme attribute
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
   }, [state.theme]);
 
-  // Apply initial lock screen if enabled
+  // Lock screen on initial load if PIN/biometrics enabled
   useEffect(() => {
     if (state.userSecurity.pinEnabled || state.userSecurity.biometricEnabled) {
       setUserLocked(true);
@@ -341,102 +248,12 @@ export function StoreProvider({ children }) {
   }, []);
 
   const showToast = useCallback((message, tone = 'info') => {
-    setToast({ id: Date.now(), message, tone });
+    const id = Date.now() + Math.random();
+    setToast({ id, message, tone });
     setTimeout(() => {
-      setToast((curr) => (curr && Date.now() - curr.id >= 3400 ? null : curr));
-    }, 3600);
+      setToast((curr) => (curr && curr.id === id ? null : curr));
+    }, 4200);
   }, []);
-
-  // Subscribe to Firebase Auth when configured
-  useEffect(() => {
-    if (!isFirebaseConfigured) return undefined;
-    return subscribeFirebaseAuth((user) => {
-      setFirebaseUser(user);
-      if (user) {
-        setState((prev) => ({
-          ...prev,
-          currentUser: {
-            uid: user.uid,
-            email: user.email || '',
-            displayName: user.displayName || user.email || 'Пользователь',
-            photoURL: user.photoURL || '',
-            isFirebase: true,
-          },
-          userProfile: {
-            ...prev.userProfile,
-            displayName: user.displayName || prev.userProfile.displayName,
-            email: user.email || prev.userProfile.email,
-          },
-        }));
-      }
-    });
-  }, []);
-
-  // Live Firestore sync when authenticated & configured
-  useEffect(() => {
-    if (!firestoreDb || !firebaseUser) return undefined;
-    const unsubs = [];
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(firestoreDb, 'products'), where('published', '==', true)),
-        (snap) => {
-          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          if (list.length > 0) setState((p) => ({ ...p, products: list }));
-        },
-        () => {}
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        collection(firestoreDb, 'sliders'),
-        (snap) => {
-          const list = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-          if (list.length > 0) setState((p) => ({ ...p, sliders: list }));
-        },
-        () => {}
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        doc(firestoreDb, 'store_settings', 'main'),
-        (snap) => {
-          if (snap.exists()) {
-            setState((p) => ({ ...p, storeSettings: { ...p.storeSettings, ...snap.data() } }));
-          }
-        },
-        () => {}
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        collection(firestoreDb, 'store_addresses'),
-        (snap) => {
-          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          if (list.length > 0) setState((p) => ({ ...p, storeAddresses: list }));
-        },
-        () => {}
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        collection(firestoreDb, 'promo_codes'),
-        (snap) => {
-          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          setState((p) => ({ ...p, promoCodes: list }));
-        },
-        () => {}
-      )
-    );
-
-    return () => unsubs.forEach((fn) => fn());
-  }, [firebaseUser]);
 
   const pushNotification = useCallback((title, body, target = 'user') => {
     setState((prev) => {
@@ -465,258 +282,873 @@ export function StoreProvider({ children }) {
     setState((prev) => (typeof patchFn === 'function' ? patchFn(prev) : { ...prev, ...patchFn }));
   }, []);
 
-  // Auth helpers
-  const signInGoogle = useCallback(async () => {
+  const openAuthModal = useCallback(() => setAuthModalOpen(true), []);
+  const closeAuthModal = useCallback(() => setAuthModalOpen(false), []);
+
+  // Subscribe to Firebase Auth & check admin privileges
+  useEffect(() => {
     if (!isFirebaseConfigured) {
-      showToast(
-        'Firebase Web config не задан в .env — вы работаете в локальном режиме.',
-        'warning'
+      setAuthLoading(false);
+      return undefined;
+    }
+    consumeGoogleRedirectResult()
+      .then((redirectUser) => {
+        if (redirectUser) {
+          setAuthModalOpen(false);
+          showToast(`Вход выполнен: ${redirectUser.email}`, 'success');
+        }
+      })
+      .catch((err) => {
+        showToast(formatFirebaseError(err), 'error');
+      });
+    return subscribeFirebaseAuth(async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setIsAdminUser(false);
+        setAuthLoading(false);
+        setDataLoading(false);
+        setActiveChatMessages({});
+        setProductReviewsMap({});
+        setState((prev) => ({
+          ...EMPTY_DATA,
+          theme: prev.theme,
+          lang: prev.lang,
+          backendUrl: prev.backendUrl,
+          soundPrefs: prev.soundPrefs,
+          adminSoundPrefs: prev.adminSoundPrefs,
+          userSecurity: prev.userSecurity,
+          adminSecurity: prev.adminSecurity,
+        }));
+        return;
+      }
+
+      const emailLower = (user.email || '').toLowerCase();
+      let adminFlag = emailLower === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && Boolean(user.emailVerified);
+      if (firestoreDb && !adminFlag) {
+        try {
+          const adminSnap = await getDoc(doc(firestoreDb, 'admins', user.uid));
+          if (adminSnap.exists()) adminFlag = true;
+        } catch {
+          // Non-admin cannot read admins/{uid} unless owner — ignore
+        }
+      }
+      setIsAdminUser(adminFlag);
+
+      // Ensure users/{uid} profile document exists (matches Android StoreRepository.ensureProfileInitialized)
+      if (firestoreDb) {
+        try {
+          const uRef = doc(firestoreDb, 'users', user.uid);
+          const uSnap = await getDoc(uRef);
+          if (!uSnap.exists()) {
+            const safeName = (user.displayName || user.email?.split('@')[0] || 'Покупатель').trim().slice(0, 80);
+            await setDoc(uRef, {
+              userId: user.uid,
+              displayName: safeName,
+              email: (user.email || '').trim().slice(0, 120),
+              phone: '',
+              avatarDataUri: '',
+              country: '',
+              region: '',
+              city: '',
+              village: '',
+              street: '',
+              houseNumber: '',
+              houseDrop: '',
+              building: '',
+              floor: '',
+              apartment: '',
+              defaultAddress: '',
+              preferredShowroomId: '',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          console.warn('User profile init skipped:', err?.message || err);
+        }
+      }
+
+      setState((prev) => ({
+        ...prev,
+        currentUser: {
+          uid: user.uid,
+          email: user.email || '',
+          emailVerified: Boolean(user.emailVerified),
+          displayName: user.displayName || user.email?.split('@')[0] || 'Покупатель',
+          photoURL: user.photoURL || '',
+          isAdmin: adminFlag,
+        },
+        userProfile: {
+          ...prev.userProfile,
+          displayName: user.displayName || prev.userProfile.displayName,
+          email: user.email || prev.userProfile.email,
+        },
+      }));
+      setAuthLoading(false);
+    });
+  }, []);
+
+  // Ensure non-admins cannot stay in admin mode
+  useEffect(() => {
+    if (!isAdminUser && state.mode === 'admin') {
+      setState((prev) => ({ ...prev, mode: 'user' }));
+    }
+  }, [isAdminUser, state.mode]);
+
+  // Live public storefront attempt when signed out (silent fallback if rules require isSignedIn)
+  useEffect(() => {
+    if (!firestoreDb || firebaseUser) return undefined;
+    setDataLoading(true);
+    setCatalogRequiresAuth(false);
+    const unsubs = [];
+    const onPublicErr = (err) => {
+      setDataLoading(false);
+      if (err?.code === 'permission-denied') {
+        setCatalogRequiresAuth(true);
+      }
+    };
+    unsubs.push(
+      onSnapshot(
+        query(collection(firestoreDb, 'products'), where('published', '==', true)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => normalizeProductDoc(d.id, d.data()))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setState((p) => ({ ...p, products: list }));
+          setCatalogRequiresAuth(false);
+          setDataLoading(false);
+        },
+        onPublicErr
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        query(collection(firestoreDb, 'sliders'), where('published', '==', true)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => normalizeSliderDoc(d.id, d.data()))
+            .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+          setState((p) => ({ ...p, sliders: list }));
+        },
+        () => {}
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        doc(firestoreDb, 'store_settings', 'main'),
+        (snap) => {
+          if (snap.exists()) {
+            setState((p) => ({ ...p, storeSettings: { ...p.storeSettings, ...snap.data() } }));
+          }
+        },
+        () => {}
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'store_addresses'),
+        (snap) => {
+          setState((p) => ({
+            ...p,
+            storeAddresses: snap.docs.map((d) => normalizeStoreAddressDoc(d.id, d.data())),
+          }));
+        },
+        () => {}
+      )
+    );
+    return () => unsubs.forEach((fn) => fn());
+  }, [firebaseUser]);
+
+  // Live Firestore subscriptions matching firestore.rules EXACTLY
+  useEffect(() => {
+    if (!firestoreDb || !firebaseUser) return undefined;
+    const uid = firebaseUser.uid;
+    setDataLoading(true);
+    setCatalogRequiresAuth(false);
+    const unsubs = [];
+    const onErr = (label) => (err) => {
+      console.error(`Firestore [${label}] error:`, err?.code, err?.message);
+      if (err?.code === 'permission-denied') {
+        showToast(`Нет доступа к ${label} (${err.code})`, 'error');
+      }
+    };
+
+    // 1. Products (Admin reads all; customer reads published only)
+    const prodQuery = isAdminUser
+      ? collection(firestoreDb, 'products')
+      : query(collection(firestoreDb, 'products'), where('published', '==', true));
+    unsubs.push(
+      onSnapshot(
+        prodQuery,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => normalizeProductDoc(d.id, d.data()))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setState((p) => ({ ...p, products: list }));
+          setDataLoading(false);
+        },
+        (err) => {
+          setDataLoading(false);
+          onErr('products')(err);
+        }
+      )
+    );
+
+    // 2. Hero sliders (Admin reads all; customer reads published only!)
+    const sliderQuery = isAdminUser
+      ? collection(firestoreDb, 'sliders')
+      : query(collection(firestoreDb, 'sliders'), where('published', '==', true));
+    unsubs.push(
+      onSnapshot(
+        sliderQuery,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => normalizeSliderDoc(d.id, d.data()))
+            .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+          setState((p) => ({ ...p, sliders: list }));
+        },
+        onErr('sliders')
+      )
+    );
+
+    // 3. Orders (Admin reads all; customer reads own only!)
+    const ordersQuery = isAdminUser
+      ? collection(firestoreDb, 'orders')
+      : query(collection(firestoreDb, 'orders'), where('userId', '==', uid));
+    unsubs.push(
+      onSnapshot(
+        ordersQuery,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => normalizeOrderDoc(d.id, d.data()))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setState((p) => ({ ...p, orders: list }));
+        },
+        onErr('orders')
+      )
+    );
+
+    // 4. Store settings
+    unsubs.push(
+      onSnapshot(
+        doc(firestoreDb, 'store_settings', 'main'),
+        (snap) => {
+          if (snap.exists()) {
+            setState((p) => ({ ...p, storeSettings: { ...p.storeSettings, ...snap.data() } }));
+          }
+        },
+        onErr('store_settings')
+      )
+    );
+
+    // 5. Store addresses
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'store_addresses'),
+        (snap) => {
+          const list = snap.docs.map((d) => normalizeStoreAddressDoc(d.id, d.data()));
+          setState((p) => ({ ...p, storeAddresses: list }));
+        },
+        onErr('store_addresses')
+      )
+    );
+
+    // 6. Promo codes
+    const promoQuery = isAdminUser
+      ? collection(firestoreDb, 'promo_codes')
+      : query(collection(firestoreDb, 'promo_codes'), where('active', '==', true));
+    unsubs.push(
+      onSnapshot(
+        promoQuery,
+        (snap) => {
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setState((p) => ({ ...p, promoCodes: list }));
+        },
+        onErr('promo_codes')
+      )
+    );
+
+    // 7. User profile
+    unsubs.push(
+      onSnapshot(
+        doc(firestoreDb, 'users', uid),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            setState((p) => ({
+              ...p,
+              userProfile: {
+                ...p.userProfile,
+                ...d,
+                createdAt: tsToIso(d.createdAt),
+                updatedAt: tsToIso(d.updatedAt),
+              },
+            }));
+          }
+        },
+        onErr('users/profile')
+      )
+    );
+
+    // 8. User saved addresses
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'users', uid, 'addresses'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+            updatedAt: tsToIso(d.data().updatedAt),
+          }));
+          list.sort((a, b) => Number(b.primaryFlag) - Number(a.primaryFlag));
+          setState((p) => ({ ...p, userAddresses: list }));
+        },
+        onErr('users/addresses')
+      )
+    );
+
+    // 9. User masked cards
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'users', uid, 'cards'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          list.sort((a, b) => Number(b.primaryFlag) - Number(a.primaryFlag));
+          setState((p) => ({ ...p, userCards: list }));
+        },
+        onErr('users/cards')
+      )
+    );
+
+    // 10. User shopping cart (synced across Web & Android!)
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'users', uid, 'cart'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+            quantity: Number(d.data().quantity || 1),
+            unitPriceRub: Number(d.data().unitPriceRub || 0),
+          }));
+          setState((p) => ({ ...p, cart: list }));
+        },
+        onErr('users/cart')
+      )
+    );
+
+    // 11. User favorites (synced across Web & Android!)
+    unsubs.push(
+      onSnapshot(
+        collection(firestoreDb, 'users', uid, 'favorites'),
+        (snap) => {
+          const ids = snap.docs.map((d) => d.data().productId || d.id);
+          setState((p) => ({ ...p, favorites: ids }));
+        },
+        onErr('users/favorites')
+      )
+    );
+
+    // 12. Support chats
+    const chatsQuery = isAdminUser
+      ? collection(firestoreDb, 'support_chats')
+      : query(collection(firestoreDb, 'support_chats'), where('userId', '==', uid));
+    unsubs.push(
+      onSnapshot(
+        chatsQuery,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...d.data(),
+              updatedAt: tsToIso(d.data().updatedAt),
+              createdAt: tsToIso(d.data().createdAt),
+            }))
+            .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+          setState((p) => ({ ...p, supportChats: list }));
+        },
+        onErr('support_chats')
+      )
+    );
+
+    // 13. Admin-only collections
+    if (isAdminUser) {
+      unsubs.push(
+        onSnapshot(
+          doc(firestoreDb, 'admins', uid),
+          (snap) => {
+            if (snap.exists()) {
+              setState((p) => ({ ...p, adminProfile: { ...p.adminProfile, ...snap.data() } }));
+            }
+          },
+          () => {}
+        )
       );
+      unsubs.push(
+        onSnapshot(
+          collection(firestoreDb, 'admins', uid, 'payoutCards'),
+          (snap) => {
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            list.sort((a, b) => Number(b.primaryFlag) - Number(a.primaryFlag));
+            setState((p) => ({ ...p, adminPayoutCards: list }));
+          },
+          onErr('admins/payoutCards')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          collection(firestoreDb, 'developer_feedback'),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...d.data(), createdAt: tsToIso(d.data().createdAt) }))
+              .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            setState((p) => ({ ...p, developerFeedback: list }));
+          },
+          () => {}
+        )
+      );
+    }
+
+    return () => unsubs.forEach((fn) => fn());
+  }, [firebaseUser, isAdminUser, showToast]);
+
+  // Require authentication helper
+  const requireAuth = useCallback(() => {
+    if (!firebaseUser) {
+      setAuthModalOpen(true);
+      showToast('Сначала войдите в аккаунт через Firebase', 'warning');
       return null;
     }
+    return firebaseUser;
+  }, [firebaseUser, showToast]);
+
+  // Auth methods
+  const signInGoogle = useCallback(async () => {
     try {
       const user = await signInWithGoogleFirebase();
+      setAuthModalOpen(false);
       showToast(`Вход выполнен: ${user.email}`, 'success');
-      return user;
+      return { ok: true, user };
     } catch (err) {
-      showToast(err?.message || 'Ошибка входа через Google', 'error');
-      return null;
+      const msg = formatFirebaseError(err);
+      showToast(msg, 'error');
+      return { ok: false, error: msg, code: err?.code || '' };
     }
   }, [showToast]);
 
+  const signInGoogleRedirect = useCallback(async () => {
+    try {
+      await signInWithGoogleRedirectFirebase();
+      return { ok: true };
+    } catch (err) {
+      const msg = formatFirebaseError(err);
+      showToast(msg, 'error');
+      return { ok: false, error: msg, code: err?.code || '' };
+    }
+  }, [showToast]);
+
+  const resendVerificationEmail = useCallback(async () => {
+    try {
+      await resendVerificationEmailFirebase();
+      showToast('Письмо подтверждения отправлено на ваш email', 'success');
+      return { ok: true };
+    } catch (err) {
+      const msg = formatFirebaseError(err);
+      showToast(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  }, [showToast]);
+
+  const signInEmail = useCallback(
+    async (email, password) => {
+      try {
+        const user = await signInWithEmailFirebase(email, password);
+        setAuthModalOpen(false);
+        showToast(`Вход выполнен: ${user.email}`, 'success');
+        return { ok: true, user };
+      } catch (err) {
+        const msg = formatFirebaseError(err);
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [showToast]
+  );
+
+  const registerEmail = useCallback(
+    async (email, password, displayName) => {
+      try {
+        const user = await registerWithEmailFirebase(email, password, displayName);
+        setAuthModalOpen(false);
+        void notifyRegistrationWelcomeMail({
+          displayName: displayName || user.displayName || '',
+          baseUrl: state.storeSettings?.paymentApiBaseUrl,
+        });
+        showToast(`Аккаунт создан: ${user.email}`, 'success');
+        return { ok: true, user };
+      } catch (err) {
+        const msg = formatFirebaseError(err);
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [showToast, state.storeSettings?.paymentApiBaseUrl]
+  );
+
+  const resetPassword = useCallback(
+    async (email) => {
+      try {
+        const smtpRes = await requestPasswordResetMail({
+          email,
+          baseUrl: state.storeSettings?.paymentApiBaseUrl,
+        });
+        if (!smtpRes.ok) {
+          await resetPasswordFirebase(email);
+        }
+        showToast('Письмо для сброса пароля отправлено на email', 'success');
+        return { ok: true };
+      } catch (err) {
+        const msg = formatFirebaseError(err);
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [showToast, state.storeSettings?.paymentApiBaseUrl]
+  );
+
   const signOut = useCallback(async () => {
     await signOutFirebase();
-    setFirebaseUser(null);
-    updateState((prev) => ({ ...prev, currentUser: null }));
     showToast('Вы вышли из аккаунта', 'info');
-  }, [showToast, updateState]);
+  }, [showToast]);
 
-  // Cart actions
+  // Cart (persisted directly in Firestore users/{uid}/cart)
   const addToCart = useCallback(
-    (product, quantity = 1, selectedFinish) => {
-      const finish = selectedFinish || product.finishName || 'Стандарт';
-      updateState((prev) => {
-        const idx = prev.cart.findIndex(
-          (c) => c.productId === product.id && c.selectedFinish === finish
-        );
-        const nextCart = [...prev.cart];
-        if (idx >= 0) {
-          nextCart[idx] = {
-            ...nextCart[idx],
-            quantity: Math.min(50, nextCart[idx].quantity + quantity),
-          };
-        } else {
-          nextCart.push({
-            id: `${product.id}_${Date.now()}`,
-            productId: product.id,
-            title: product.title,
-            article: product.article || '',
-            category: product.category,
+    async (product, quantity = 1, selectedFinish) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return false;
+      const finish = String(selectedFinish || product.finishName || 'Стандарт').trim().slice(0, 60);
+      const safeProdId = safeFirestoreId(product.id, 'prod').slice(0, 64);
+      const safeFinishId = safeFirestoreId(finish, 'std').slice(0, 40);
+      const cartItemId = `${safeProdId}_${safeFinishId}`.slice(0, 120);
+      try {
+        const ref = doc(firestoreDb, 'users', user.uid, 'cart', cartItemId);
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          const nextQty = Math.min(50, Math.max(1, Number(snap.data().quantity || 1) + Number(quantity || 1)));
+          await updateDoc(ref, {
+            quantity: nextQty,
             selectedFinish: finish,
-            selectedFinishHex: product.finishHex || '#EAE4D8',
-            unitPriceRub: Number(product.priceRub || 0),
-            quantity,
-            imageKey: product.imageKey || product.category,
-            coverImageData: product.coverImageData || '',
+            selectedFinishHex: hexToFirestoreInt(product.finishHexInt ?? product.finishHex, '#EAE4D8'),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(ref, {
+            productId: safeProdId,
+            title: String(product.title || 'Товар').slice(0, 120),
+            article: String(product.article || '').slice(0, 40),
+            category: String(product.category || 'LOUNGE_HALL').slice(0, 40),
+            selectedFinish: finish,
+            selectedFinishHex: hexToFirestoreInt(product.finishHexInt ?? product.finishHex, '#EAE4D8'),
+            unitPriceRub: Math.max(1, Math.trunc(Number(product.priceRub || 1))),
+            quantity: Math.min(50, Math.max(1, Math.trunc(Number(quantity || 1)))),
+            imageKey: String(product.imageKey || product.category || 'sofa').slice(0, 64),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
           });
         }
-        return { ...prev, cart: nextCart };
-      });
-      showToast(`Добавлено в корзину: ${product.title}`, 'success');
+        showToast(`Добавлено в корзину: ${product.title}`, 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [showToast, updateState]
+    [requireAuth, showToast]
   );
 
   const updateCartQty = useCallback(
-    (cartId, delta) => {
-      updateState((prev) => ({
-        ...prev,
-        cart: prev.cart
-          .map((item) =>
-            item.id === cartId
-              ? { ...item, quantity: Math.max(0, Math.min(50, item.quantity + delta)) }
-              : item
-          )
-          .filter((item) => item.quantity > 0),
-      }));
+    async (cartId, delta) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return;
+      const item = state.cart.find((c) => c.id === cartId);
+      if (!item) return;
+      const next = Number(item.quantity || 1) + delta;
+      try {
+        const ref = doc(firestoreDb, 'users', user.uid, 'cart', cartId);
+        if (next <= 0) {
+          await deleteDoc(ref);
+        } else {
+          await updateDoc(ref, {
+            quantity: Math.min(50, Math.trunc(next)),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
     },
-    [updateState]
+    [requireAuth, showToast, state.cart]
   );
 
   const removeFromCart = useCallback(
-    (cartId) => {
-      updateState((prev) => ({ ...prev, cart: prev.cart.filter((i) => i.id !== cartId) }));
+    async (cartId) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return;
+      try {
+        await deleteDoc(doc(firestoreDb, 'users', user.uid, 'cart', cartId));
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
     },
-    [updateState]
+    [requireAuth, showToast]
   );
 
-  const clearCart = useCallback(() => updateState({ cart: [] }), [updateState]);
+  const clearCart = useCallback(async () => {
+    const user = requireAuth();
+    if (!user || !firestoreDb) return;
+    try {
+      const snap = await getDocs(collection(firestoreDb, 'users', user.uid, 'cart'));
+      const batch = writeBatch(firestoreDb);
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    } catch (err) {
+      showToast(formatFirebaseError(err), 'error');
+    }
+  }, [requireAuth, showToast]);
 
-  // Favorites
+  // Favorites (Firestore users/{uid}/favorites)
   const toggleFavorite = useCallback(
-    (productId) => {
-      updateState((prev) => {
-        const exists = prev.favorites.includes(productId);
-        return {
-          ...prev,
-          favorites: exists
-            ? prev.favorites.filter((id) => id !== productId)
-            : [...prev.favorites, productId],
-        };
-      });
+    async (productId) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return;
+      const safeId = safeFirestoreId(productId, 'prod').slice(0, 64);
+      const exists = state.favorites.includes(productId) || state.favorites.includes(safeId);
+      try {
+        const ref = doc(firestoreDb, 'users', user.uid, 'favorites', safeId);
+        if (exists) {
+          await deleteDoc(ref);
+        } else {
+          await setDoc(ref, { productId: safeId, createdAt: serverTimestamp() });
+        }
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
     },
-    [updateState]
+    [requireAuth, showToast, state.favorites]
   );
 
-  // User addresses CRUD
-  const saveUserAddress = useCallback(
-    (addr) => {
-      updateState((prev) => {
-        const id = addr.id || `addr_${Date.now()}`;
-        const formatted = { ...addr, id, updatedAt: Date.now() };
-        let list = addr.id
-          ? prev.userAddresses.map((a) => (a.id === id ? formatted : a))
-          : [formatted, ...prev.userAddresses];
-        if (formatted.primaryFlag) {
-          list = list.map((a) => ({ ...a, primaryFlag: a.id === id }));
+  // User profile save
+  const saveUserProfile = useCallback(
+    async (profile) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return false;
+      const cleanName = String(profile.displayName || '').trim().slice(0, 80);
+      if (!cleanName) {
+        showToast('Введите имя (1–80 символов)', 'error');
+        return false;
+      }
+      try {
+        const ref = doc(firestoreDb, 'users', user.uid);
+        const snap = await getDoc(ref);
+        const fields = {
+          displayName: cleanName,
+          phone: String(profile.phone || '').trim().slice(0, 30),
+          country: String(profile.country || '').trim().slice(0, 60),
+          region: String(profile.region || '').trim().slice(0, 80),
+          city: String(profile.city || '').trim().slice(0, 60),
+          village: String(profile.village || '').trim().slice(0, 60),
+          street: String(profile.street || '').trim().slice(0, 120),
+          houseNumber: String(profile.houseNumber || '').trim().slice(0, 32),
+          houseDrop: String(profile.houseDrop || '').trim().slice(0, 24),
+          building: String(profile.building || '').trim().slice(0, 32),
+          floor: String(profile.floor || '').trim().slice(0, 16),
+          apartment: String(profile.apartment || '').trim().slice(0, 24),
+          defaultAddress: (formatAddress(profile) || String(profile.defaultAddress || '')).slice(0, 260),
+          preferredShowroomId: String(profile.preferredShowroomId || '').slice(0, 64),
+          updatedAt: serverTimestamp(),
+        };
+        if (snap.exists()) {
+          await updateDoc(ref, fields);
+        } else {
+          await setDoc(ref, {
+            ...fields,
+            userId: user.uid,
+            email: (user.email || '').slice(0, 120),
+            avatarDataUri: '',
+            createdAt: serverTimestamp(),
+          });
         }
-        return { ...prev, userAddresses: list };
-      });
-      showToast('Адрес доставки сохранён', 'success');
+        showToast('Личные данные сохранены в Firebase', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [showToast, updateState]
+    [requireAuth, showToast]
+  );
+
+  // User addresses CRUD (Firestore users/{uid}/addresses)
+  const saveUserAddress = useCallback(
+    async (addr) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return false;
+      const cleanLabel = String(addr.label || '').trim().slice(0, 40);
+      const cleanCity = String(addr.city || '').trim().slice(0, 60);
+      const cleanVillage = String(addr.village || '').trim().slice(0, 60);
+      const cleanStreet = String(addr.street || '').trim().slice(0, 160);
+      if (!cleanLabel || (!cleanCity && !cleanVillage) || !cleanStreet) {
+        showToast('Заполните название, город/село и улицу', 'error');
+        return false;
+      }
+      try {
+        const colRef = collection(firestoreDb, 'users', user.uid, 'addresses');
+        const batch = writeBatch(firestoreDb);
+        if (addr.primaryFlag) {
+          const existing = await getDocs(colRef);
+          existing.docs.forEach((d) => {
+            if (d.id !== addr.id && d.data().primaryFlag) {
+              batch.update(d.ref, { primaryFlag: false, updatedAt: serverTimestamp() });
+            }
+          });
+        }
+        const docRef = addr.id ? doc(colRef, addr.id) : doc(colRef);
+        const payload = {
+          label: cleanLabel,
+          country: String(addr.country || 'Армения').trim().slice(0, 60),
+          region: String(addr.region || '').trim().slice(0, 80),
+          city: cleanCity,
+          village: cleanVillage,
+          street: cleanStreet,
+          houseNumber: String(addr.houseNumber || '').trim().slice(0, 32),
+          houseDrop: String(addr.houseDrop || '').trim().slice(0, 24),
+          building: String(addr.building || '').trim().slice(0, 32),
+          floor: String(addr.floor || '').trim().slice(0, 16),
+          apartment: String(addr.apartment || '').trim().slice(0, 30),
+          entranceNote: String(addr.entranceNote || '').trim().slice(0, 160),
+          primaryFlag: Boolean(addr.primaryFlag),
+          updatedAt: serverTimestamp(),
+        };
+        if (addr.id) {
+          batch.update(docRef, payload);
+        } else {
+          batch.set(docRef, { ...payload, createdAt: serverTimestamp() });
+        }
+        await batch.commit();
+        showToast('Адрес доставки сохранён в Firebase', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
+    },
+    [requireAuth, showToast]
   );
 
   const deleteUserAddress = useCallback(
-    (id) => {
-      updateState((prev) => ({
-        ...prev,
-        userAddresses: prev.userAddresses.filter((a) => a.id !== id),
-      }));
-      showToast('Адрес удалён', 'info');
+    async (id) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return;
+      try {
+        await deleteDoc(doc(firestoreDb, 'users', user.uid, 'addresses', id));
+        showToast('Адрес удалён', 'info');
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
     },
-    [showToast, updateState]
+    [requireAuth, showToast]
   );
 
-  // Masked customer cards CRUD (PAN/CVV never stored!)
+  // User masked cards CRUD (Firestore users/{uid}/cards — NEVER stores PAN/CVV)
   const addUserCard = useCallback(
-    ({ rawNumber, expiry, holderName, primaryFlag }) => {
+    async ({ rawNumber, expiry, holderName, primaryFlag }) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return false;
       const digits = String(rawNumber || '').replace(/\D/g, '');
-      if (digits.length < 16) {
+      if (digits.length !== 16) {
         showToast('Введите корректный 16-значный номер карты', 'error');
         return false;
       }
-      const brand = detectCardBrand(digits);
+      const cleanExpiry = String(expiry || '').trim();
+      if (!/^(0[1-9]|1[0-2])\/[0-9]{2}$/.test(cleanExpiry)) {
+        showToast('Укажите срок действия в формате ММ/ГГ', 'error');
+        return false;
+      }
+      const cleanHolder = String(holderName || '').trim().toUpperCase().slice(0, 60);
+      if (cleanHolder.length < 2) {
+        showToast('Укажите имя владельца карты', 'error');
+        return false;
+      }
+      const brand = normalizeMaskedCardBrand(detectCardBrand(digits), digits);
       const last4 = digits.slice(-4);
-      const id = `card_${Date.now()}`;
-      updateState((prev) => {
-        const base = primaryFlag || prev.userCards.length === 0
-          ? prev.userCards.map((c) => ({ ...c, primaryFlag: false }))
-          : prev.userCards;
-        return {
-          ...prev,
-          userCards: [
-            {
-              id,
-              brand,
-              last4,
-              expiry: expiry.trim(),
-              holderName: holderName.trim().toUpperCase(),
-              primaryFlag: primaryFlag || prev.userCards.length === 0,
-            },
-            ...base,
-          ],
-        };
-      });
-      showToast(`Карта ${brand} •••• ${last4} сохранена безопасно`, 'success');
-      return true;
+      try {
+        const colRef = collection(firestoreDb, 'users', user.uid, 'cards');
+        const batch = writeBatch(firestoreDb);
+        const makePrimary = Boolean(primaryFlag || state.userCards.length === 0);
+        if (makePrimary) {
+          const existing = await getDocs(colRef);
+          existing.docs.forEach((d) => {
+            if (d.data().primaryFlag) batch.update(d.ref, { primaryFlag: false, updatedAt: serverTimestamp() });
+          });
+        }
+        batch.set(doc(colRef), {
+          brand,
+          last4,
+          expiry: cleanExpiry,
+          holderName: cleanHolder,
+          primaryFlag: makePrimary,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+        showToast(`Карта ${brand} •••• ${last4} сохранена`, 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [showToast, updateState]
+    [requireAuth, showToast, state.userCards.length]
   );
 
   const setPrimaryUserCard = useCallback(
-    (id) => {
-      updateState((prev) => ({
-        ...prev,
-        userCards: prev.userCards.map((c) => ({ ...c, primaryFlag: c.id === id })),
-      }));
+    async (id) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return;
+      try {
+        const colRef = collection(firestoreDb, 'users', user.uid, 'cards');
+        const existing = await getDocs(colRef);
+        const batch = writeBatch(firestoreDb);
+        existing.docs.forEach((d) => {
+          batch.update(d.ref, { primaryFlag: d.id === id, updatedAt: serverTimestamp() });
+        });
+        await batch.commit();
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
     },
-    [updateState]
+    [requireAuth, showToast]
   );
 
   const deleteUserCard = useCallback(
-    (id) => {
-      updateState((prev) => ({
-        ...prev,
-        userCards: prev.userCards.filter((c) => c.id !== id),
-      }));
-      showToast('Карта удалена', 'info');
-    },
-    [showToast, updateState]
-  );
-
-  // Admin payout cards CRUD (PAN never stored!)
-  const addAdminPayoutCard = useCallback(
-    ({ bankName, brand, rawNumber, holderName, expiry, primaryFlag }) => {
-      const digits = String(rawNumber || '').replace(/\D/g, '');
-      if (digits.length !== 16) {
-        showToast('Введите 16 цифр номера карты', 'error');
-        return false;
+    async (id) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return;
+      try {
+        await deleteDoc(doc(firestoreDb, 'users', user.uid, 'cards', id));
+        showToast('Карта удалена', 'info');
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
       }
-      const last4 = digits.slice(-4);
-      const id = `payout_${Date.now()}`;
-      updateState((prev) => {
-        const base =
-          primaryFlag || prev.adminPayoutCards.length === 0
-            ? prev.adminPayoutCards.map((c) => ({ ...c, primaryFlag: false }))
-            : prev.adminPayoutCards;
-        return {
-          ...prev,
-          adminPayoutCards: [
-            {
-              id,
-              bankName: bankName.trim(),
-              brand,
-              last4,
-              holderName: holderName.trim().toUpperCase(),
-              expiry: expiry.trim(),
-              primaryFlag: primaryFlag || prev.adminPayoutCards.length === 0,
-            },
-            ...base,
-          ],
-        };
-      });
-      showToast(`Карта вывода (${bankName} •••• ${last4}) сохранена`, 'success');
-      return true;
     },
-    [showToast, updateState]
+    [requireAuth, showToast]
   );
 
-  const setPrimaryAdminPayoutCard = useCallback(
-    (id) => {
-      updateState((prev) => ({
-        ...prev,
-        adminPayoutCards: prev.adminPayoutCards.map((c) => ({ ...c, primaryFlag: c.id === id })),
-      }));
-    },
-    [updateState]
-  );
-
-  const deleteAdminPayoutCard = useCallback(
-    (id) => {
-      updateState((prev) => ({
-        ...prev,
-        adminPayoutCards: prev.adminPayoutCards.filter((c) => c.id !== id),
-      }));
-      showToast('Карта вывода удалена', 'info');
-    },
-    [showToast, updateState]
-  );
-
-  // Orders
+  // Orders — exact match with Android StoreRepository.placeOrder + batch cart clear!
   const createOrder = useCallback(
     async (orderInput) => {
-      const orderId = `ord_${Date.now()}`;
+      const user = requireAuth();
+      if (!user || !firestoreDb) return { ok: false, error: 'Требуется вход' };
       const orderNumber = `SM-${String(Math.floor(100000 + Math.random() * 900000))}`;
       const pickupCode =
         orderInput.fulfillmentType === 'PICKUP'
@@ -724,368 +1156,553 @@ export function StoreProvider({ children }) {
           : '';
       const paymentStatus =
         orderInput.paymentMethod === 'ON_RECEIPT' ? 'PENDING_ON_RECEIPT' : 'PENDING_ONLINE';
-      const newOrder = {
-        id: orderId,
-        orderNumber,
-        userId: state.currentUser?.uid || 'local_user',
-        fulfillmentType: orderInput.fulfillmentType,
-        status: 'CONFIRMED',
-        recipientName: orderInput.recipientName,
-        recipientPhone: orderInput.recipientPhone,
-        recipientEmail: orderInput.recipientEmail || '',
-        deliveryAddress: orderInput.deliveryAddress || formatAddress(orderInput),
-        pickupShowroomId: orderInput.pickupShowroomId || '',
-        pickupShowroomName: orderInput.pickupShowroomName || '',
-        pickupCode,
-        deliverySlot: orderInput.deliverySlot,
-        paymentMethod: orderInput.paymentMethod,
-        paymentStatus,
-        cardLast4: orderInput.cardLast4 || '',
-        cardBrand: orderInput.cardBrand || '',
-        promoCode: orderInput.promoCode || '',
-        subtotalRub: orderInput.subtotalRub,
-        discountRub: orderInput.discountRub,
-        deliveryFeeRub: orderInput.deliveryFeeRub,
-        totalRub: orderInput.totalRub,
-        comment: orderInput.comment || '',
-        items: orderInput.items,
-        createdAt: new Date().toISOString(),
-      };
+      const orderRef = doc(collection(firestoreDb, 'orders'));
+      const payload = buildOrderPayload(orderInput, user.uid, orderNumber, pickupCode, paymentStatus);
 
-      if (firestoreDb && firebaseUser) {
-        try {
-          await setDoc(doc(firestoreDb, 'orders', orderId), {
-            ...newOrder,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // Оставим заказ в локальном состоянии и сообщим
-        }
+      try {
+        const batch = writeBatch(firestoreDb);
+        batch.set(orderRef, payload);
+        state.cart.forEach((cartItem) => {
+          if (cartItem.id) {
+            batch.delete(doc(firestoreDb, 'users', user.uid, 'cart', cartItem.id));
+          }
+        });
+        await batch.commit();
+
+        const created = {
+          id: orderRef.id,
+          ...payload,
+          createdAt: new Date().toISOString(),
+        };
+        pushNotification(
+          `Заказ ${orderNumber} принят`,
+          orderInput.fulfillmentType === 'PICKUP'
+            ? `Код самовывоза: ${pickupCode}`
+            : `Доставка: ${orderInput.deliverySlot}`,
+          'user'
+        );
+        return { ok: true, order: created };
+      } catch (err) {
+        const msg = formatFirebaseError(err);
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-
-      updateState((prev) => ({
-        ...prev,
-        orders: [newOrder, ...prev.orders],
-        cart: [],
-      }));
-      pushNotification(
-        `Новый заказ ${orderNumber}`,
-        `Сумма: ${newOrder.totalRub.toLocaleString('ru-RU')} ֏`,
-        'admin'
-      );
-      pushNotification(
-        `Заказ ${orderNumber} принят`,
-        orderInput.fulfillmentType === 'PICKUP'
-          ? `Код самовывоза: ${pickupCode}`
-          : `Доставка: ${orderInput.deliverySlot}`,
-        'user'
-      );
-      return newOrder;
     },
-    [firebaseUser, pushNotification, state.currentUser, updateState]
+    [pushNotification, requireAuth, showToast, state.cart]
   );
 
   const cancelOrder = useCallback(
-    (orderId) => {
-      updateState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) =>
-          o.id === orderId && o.status !== 'DELIVERED' ? { ...o, status: 'CANCELLED' } : o
-        ),
-      }));
-      showToast('Заказ отменён', 'info');
+    async (orderId) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return;
+      try {
+        await updateDoc(doc(firestoreDb, 'orders', orderId), {
+          status: 'CANCELLED',
+          updatedAt: serverTimestamp(),
+        });
+        showToast('Заказ отменён', 'info');
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
     },
-    [showToast, updateState]
+    [requireAuth, showToast]
   );
 
   const adminUpdateOrder = useCallback(
     async (orderId, nextStatus, nextPaymentStatus) => {
+      if (!isAdminUser || !firestoreDb) {
+        showToast('Недостаточно прав администратора', 'error');
+        return;
+      }
       const target = state.orders.find((o) => o.id === orderId);
-      updateState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                status: nextStatus || o.status,
-                paymentStatus: nextPaymentStatus || o.paymentStatus,
-              }
-            : o
-        ),
-      }));
-      if (target) {
-        pushNotification(
-          `Статус заказа ${target.orderNumber}`,
-          `Новый статус: ${nextStatus || target.status}`,
-          'user'
-        );
-        if (firestoreDb && firebaseUser) {
-          try {
-            await updateDoc(doc(firestoreDb, 'orders', orderId), {
-              status: nextStatus || target.status,
-              paymentStatus: nextPaymentStatus || target.paymentStatus,
-              updatedAt: serverTimestamp(),
-            });
-          } catch {
-            // ignore
-          }
+      try {
+        const status = nextStatus || target?.status || 'CONFIRMED';
+        const paymentStatus = nextPaymentStatus || target?.paymentStatus || 'PENDING_ON_RECEIPT';
+        await updateDoc(doc(firestoreDb, 'orders', orderId), {
+          status,
+          paymentStatus,
+          updatedAt: serverTimestamp(),
+        });
+        if (target) {
           dispatchOrderPush({
             orderId,
             orderNumber: target.orderNumber,
             userId: target.userId,
-            status: nextStatus || target.status,
-            statusLabel: nextStatus || target.status,
+            status,
+            statusLabel: status,
             pickupCode: target.pickupCode || '',
             baseUrl: state.backendUrl,
           });
         }
+        showToast('Статус заказа обновлён в Firebase', 'success');
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
       }
-      showToast('Статус заказа обновлён', 'success');
     },
-    [firebaseUser, pushNotification, showToast, state.backendUrl, state.orders, updateState]
+    [isAdminUser, showToast, state.backendUrl, state.orders]
   );
 
-  // Admin Products CRUD
+  // Admin Products CRUD (100% Firestore — instantly visible on Android!)
   const saveProduct = useCallback(
     async (product) => {
-      const id = product.id || `prod_${Date.now()}`;
-      const record = { ...product, id, updatedAt: new Date().toISOString() };
-      if (firestoreDb && firebaseUser) {
-        try {
-          await setDoc(doc(firestoreDb, 'products', id), {
-            ...record,
-            createdByUid: firebaseUser.uid,
-            updatedAt: serverTimestamp(),
-            ...(product.id ? {} : { createdAt: serverTimestamp() }),
-          }, { merge: true });
-        } catch {
-          // fallback local
-        }
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) {
+        showToast('Только администратор может изменять товары', 'error');
+        return false;
       }
-      updateState((prev) => ({
-        ...prev,
-        products: product.id
-          ? prev.products.map((p) => (p.id === id ? record : p))
-          : [record, ...prev.products],
-      }));
-      showToast('Товар сохранён', 'success');
+      const isNew = !product.id;
+      const docRef = isNew
+        ? doc(collection(firestoreDb, 'products'))
+        : doc(firestoreDb, 'products', product.id);
+      const payload = buildProductPayload(product, user.uid, isNew);
+      try {
+        if (isNew) {
+          await setDoc(docRef, payload);
+        } else {
+          await updateDoc(docRef, payload);
+        }
+        showToast('Товар сохранён в Firebase', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [firebaseUser, showToast, updateState]
+    [isAdminUser, requireAuth, showToast]
   );
 
   const deleteProduct = useCallback(
     async (id) => {
-      if (firestoreDb && firebaseUser) {
-        try {
-          await deleteDoc(doc(firestoreDb, 'products', id));
-        } catch {
-          // ignore
-        }
+      if (!isAdminUser || !firestoreDb) return false;
+      try {
+        await deleteDoc(doc(firestoreDb, 'products', id));
+        showToast('Товар удалён из Firebase', 'info');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
       }
-      updateState((prev) => ({ ...prev, products: prev.products.filter((p) => p.id !== id) }));
-      showToast('Товар удалён', 'info');
     },
-    [firebaseUser, showToast, updateState]
+    [isAdminUser, showToast]
   );
 
-  // Sliders CRUD
+  // Admin Sliders CRUD (100% Firestore — instantly visible on Android!)
   const saveSlider = useCallback(
-    (slider) => {
-      const id = slider.id || `slide_${Date.now()}`;
-      const record = { ...slider, id };
-      updateState((prev) => ({
-        ...prev,
-        sliders: slider.id
-          ? prev.sliders.map((s) => (s.id === id ? record : s))
-          : [...prev.sliders, record],
-      }));
-      showToast('Слайд сохранён', 'success');
+    async (slider) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) {
+        showToast('Только администратор может изменять слайды', 'error');
+        return false;
+      }
+      const isNew = !slider.id;
+      const docRef = isNew
+        ? doc(collection(firestoreDb, 'sliders'))
+        : doc(firestoreDb, 'sliders', slider.id);
+      const payload = buildSliderPayload(slider, user.uid, isNew);
+      try {
+        if (isNew) {
+          await setDoc(docRef, payload);
+        } else {
+          await updateDoc(docRef, payload);
+        }
+        showToast('Слайд сохранён в Firebase', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [showToast, updateState]
+    [isAdminUser, requireAuth, showToast]
   );
 
   const deleteSlider = useCallback(
-    (id) => {
-      updateState((prev) => ({ ...prev, sliders: prev.sliders.filter((s) => s.id !== id) }));
-      showToast('Слайд удалён', 'info');
+    async (id) => {
+      if (!isAdminUser || !firestoreDb) return false;
+      try {
+        await deleteDoc(doc(firestoreDb, 'sliders', id));
+        showToast('Слайд удалён из Firebase', 'info');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [showToast, updateState]
+    [isAdminUser, showToast]
   );
 
-  // Store addresses CRUD
+  // Store addresses CRUD (Firestore store_addresses)
   const saveStoreAddress = useCallback(
-    (addr) => {
-      const id = addr.id || `shop_${Date.now()}`;
-      const record = { ...addr, id };
-      updateState((prev) => ({
-        ...prev,
-        storeAddresses: addr.id
-          ? prev.storeAddresses.map((s) => (s.id === id ? record : s))
-          : [...prev.storeAddresses, record],
-      }));
-      showToast('Адрес магазина сохранён', 'success');
+    async (addr) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) return false;
+      const isNew = !addr.id;
+      const docRef = isNew
+        ? doc(collection(firestoreDb, 'store_addresses'))
+        : doc(firestoreDb, 'store_addresses', addr.id);
+      const payload = buildStoreAddressPayload(addr, user.uid, isNew);
+      try {
+        if (isNew) {
+          await setDoc(docRef, payload);
+        } else {
+          await updateDoc(docRef, payload);
+        }
+        showToast('Адрес магазина сохранён в Firebase', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [showToast, updateState]
+    [isAdminUser, requireAuth, showToast]
   );
 
   const deleteStoreAddress = useCallback(
-    (id) => {
-      updateState((prev) => ({
-        ...prev,
-        storeAddresses: prev.storeAddresses.filter((s) => s.id !== id),
-      }));
-      showToast('Адрес магазина удалён', 'info');
+    async (id) => {
+      if (!isAdminUser || !firestoreDb) return;
+      try {
+        await deleteDoc(doc(firestoreDb, 'store_addresses', id));
+        showToast('Адрес магазина удалён', 'info');
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
     },
-    [showToast, updateState]
+    [isAdminUser, showToast]
+  );
+
+  // Store settings save
+  const saveStoreSettings = useCallback(
+    async (settings) => {
+      if (!isAdminUser || !firestoreDb) return false;
+      try {
+        await setDoc(doc(firestoreDb, 'store_settings', 'main'), buildStoreSettingsPayload(settings));
+        showToast('Настройки магазина сохранены в Firebase', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
+    },
+    [isAdminUser, showToast]
   );
 
   // Promo codes CRUD
   const savePromoCode = useCallback(
-    (promo) => {
-      const clean = String(promo.code || '').trim().toUpperCase();
+    async (promo) => {
+      if (!isAdminUser || !firestoreDb) return false;
+      const clean = String(promo.code || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 32);
       if (clean.length < 2) {
         showToast('Код промокода должен быть не короче 2 символов', 'error');
-        return;
+        return false;
       }
-      const id = promo.id || clean;
-      const record = { ...promo, id, code: clean };
-      updateState((prev) => ({
-        ...prev,
-        promoCodes: promo.id
-          ? prev.promoCodes.map((p) => (p.id === id ? record : p))
-          : [record, ...prev.promoCodes.filter((p) => p.code !== clean)],
-      }));
-      showToast(`Промокод ${clean} сохранён`, 'success');
+      const isNew = !promo.id;
+      const docRef = doc(firestoreDb, 'promo_codes', isNew ? clean : promo.id);
+      try {
+        await setDoc(docRef, buildPromoPayload({ ...promo, code: clean }, isNew), { merge: true });
+        showToast(`Промокод ${clean} сохранён в Firebase`, 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
     },
-    [showToast, updateState]
+    [isAdminUser, showToast]
   );
 
   const deletePromoCode = useCallback(
-    (id) => {
-      updateState((prev) => ({
-        ...prev,
-        promoCodes: prev.promoCodes.filter((p) => p.id !== id),
-      }));
-      showToast('Промокод удалён', 'info');
-    },
-    [showToast, updateState]
-  );
-
-  // Reviews
-  const addReview = useCallback(
-    (review) => {
-      const record = {
-        ...review,
-        id: `rev_${Date.now()}`,
-        createdAt: new Date().toISOString(),
-      };
-      updateState((prev) => ({ ...prev, reviews: [record, ...prev.reviews] }));
-      showToast('Спасибо! Отзыв опубликован', 'success');
-    },
-    [showToast, updateState]
-  );
-
-  // Support chats
-  const sendChatMessage = useCallback(
-    async ({ chatId, subject, contextType = 'GENERAL', contextTitle = '', text, senderRole }) => {
-      const clean = String(text || '').trim();
-      if (!clean) return;
-      const now = new Date().toISOString();
-      updateState((prev) => {
-        const targetId = chatId || `chat_${Date.now()}`;
-        const existing = prev.supportChats.find((c) => c.id === targetId);
-        const message = {
-          id: `msg_${Date.now()}`,
-          senderRole,
-          senderName:
-            senderRole === 'ADMIN'
-              ? prev.adminProfile.displayName || 'Администратор'
-              : prev.userProfile.displayName || 'Покупатель',
-          text: clean,
-          createdAt: now,
-        };
-        const updatedChat = existing
-          ? {
-              ...existing,
-              lastMessage: clean,
-              unreadForAdmin: senderRole === 'CUSTOMER',
-              unreadForUser: senderRole === 'ADMIN',
-              updatedAt: now,
-              messages: [...(existing.messages || []), message],
-            }
-          : {
-              id: targetId,
-              userName: prev.userProfile.displayName || 'Покупатель',
-              subject: subject || 'Обращение в поддержку',
-              contextType,
-              contextTitle,
-              lastMessage: clean,
-              unreadForAdmin: senderRole === 'CUSTOMER',
-              unreadForUser: senderRole === 'ADMIN',
-              updatedAt: now,
-              messages: [message],
-            };
-        return {
-          ...prev,
-          supportChats: [
-            updatedChat,
-            ...prev.supportChats.filter((c) => c.id !== targetId),
-          ],
-        };
-      });
-      pushNotification(
-        senderRole === 'ADMIN' ? 'Ответ от магазина «Стиль Моды»' : 'Новое сообщение клиента',
-        clean.slice(0, 90),
-        senderRole === 'ADMIN' ? 'user' : 'admin'
-      );
-      if (firestoreDb && firebaseUser && chatId) {
-        try {
-          await addDoc(collection(firestoreDb, 'support_chats', chatId, 'messages'), {
-            senderId: firebaseUser.uid,
-            senderName: senderRole === 'ADMIN' ? 'Администратор' : 'Покупатель',
-            senderRole,
-            text: clean,
-            createdAt: serverTimestamp(),
-          });
-        } catch {
-          // ignore
-        }
+    async (id) => {
+      if (!isAdminUser || !firestoreDb) return;
+      try {
+        await deleteDoc(doc(firestoreDb, 'promo_codes', id));
+        showToast('Промокод удалён', 'info');
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
       }
     },
-    [firebaseUser, pushNotification, updateState]
+    [isAdminUser, showToast]
   );
 
+  // Admin profile save
+  const saveAdminProfile = useCallback(
+    async (profile) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) return false;
+      const cleanName = String(profile.displayName || '').trim().slice(0, 80);
+      if (!cleanName) {
+        showToast('Введите имя администратора', 'error');
+        return false;
+      }
+      try {
+        const ref = doc(firestoreDb, 'admins', user.uid);
+        const snap = await getDoc(ref);
+        const payload = {
+          displayName: cleanName,
+          firstName: String(profile.firstName || '').trim().slice(0, 60),
+          lastName: String(profile.lastName || '').trim().slice(0, 60),
+          email: String(profile.email || user.email || '').trim().slice(0, 120),
+          roleTitle: String(profile.roleTitle || 'Управляющий').trim().slice(0, 60) || 'Управляющий',
+          phone: String(profile.phone || '').trim().slice(0, 30),
+          branchShowroomId: String(profile.branchShowroomId || '').trim().slice(0, 64),
+          updatedAt: serverTimestamp(),
+        };
+        if (snap.exists()) {
+          await updateDoc(ref, payload);
+        } else {
+          await setDoc(ref, {
+            ...payload,
+            userId: user.uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+        showToast('Профиль администратора сохранён в Firebase', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
+    },
+    [isAdminUser, requireAuth, showToast]
+  );
+
+  // Admin payout cards CRUD (Firestore admins/{uid}/payoutCards)
+  const addAdminPayoutCard = useCallback(
+    async ({ bankName, brand, rawNumber, holderName, expiry, primaryFlag }) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) return false;
+      const digits = String(rawNumber || '').replace(/\D/g, '');
+      if (digits.length !== 16) {
+        showToast('Введите 16 цифр номера карты', 'error');
+        return false;
+      }
+      const cleanExpiry = String(expiry || '').trim();
+      if (!/^(0[1-9]|1[0-2])\/[0-9]{2}$/.test(cleanExpiry)) {
+        showToast('Укажите срок в формате ММ/ГГ', 'error');
+        return false;
+      }
+      const cleanBank = String(bankName || '').trim().slice(0, 64);
+      const cleanHolder = String(holderName || '').trim().toUpperCase().slice(0, 80);
+      if (cleanBank.length < 2 || cleanHolder.length < 2) {
+        showToast('Выберите банк и укажите владельца карты', 'error');
+        return false;
+      }
+      const safeBrand = ['ArCa', 'Visa', 'Mastercard', 'Мир'].includes(brand) ? brand : 'ArCa';
+      try {
+        const colRef = collection(firestoreDb, 'admins', user.uid, 'payoutCards');
+        const makePrimary = Boolean(primaryFlag || state.adminPayoutCards.length === 0);
+        if (makePrimary) {
+          const existing = await getDocs(colRef);
+          const batch = writeBatch(firestoreDb);
+          existing.docs.forEach((d) => {
+            if (d.data().primaryFlag) batch.update(d.ref, { primaryFlag: false });
+          });
+          await batch.commit();
+        }
+        await addDoc(colRef, {
+          bankName: cleanBank,
+          brand: safeBrand,
+          last4: digits.slice(-4),
+          holderName: cleanHolder,
+          expiry: cleanExpiry,
+          primaryFlag: makePrimary,
+          createdAt: serverTimestamp(),
+        });
+        showToast(`Карта вывода (${cleanBank} •••• ${digits.slice(-4)}) сохранена`, 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
+    },
+    [isAdminUser, requireAuth, showToast, state.adminPayoutCards.length]
+  );
+
+  const setPrimaryAdminPayoutCard = useCallback(
+    async (id) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) return;
+      try {
+        const colRef = collection(firestoreDb, 'admins', user.uid, 'payoutCards');
+        const existing = await getDocs(colRef);
+        const batch = writeBatch(firestoreDb);
+        existing.docs.forEach((d) => {
+          batch.update(d.ref, { primaryFlag: d.id === id });
+        });
+        await batch.commit();
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
+    },
+    [isAdminUser, requireAuth, showToast]
+  );
+
+  const deleteAdminPayoutCard = useCallback(
+    async (id) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) return;
+      try {
+        await deleteDoc(doc(firestoreDb, 'admins', user.uid, 'payoutCards', id));
+        showToast('Карта вывода удалена', 'info');
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+      }
+    },
+    [isAdminUser, requireAuth, showToast]
+  );
+
+  // Live product reviews
+  const subscribeProductReviews = useCallback((productId) => {
+    if (!firestoreDb || !firebaseUser || !productId) return () => {};
+    const q = query(collection(firestoreDb, 'product_reviews'), where('productId', '==', productId));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data(), createdAt: tsToIso(d.data().createdAt) }))
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        setProductReviewsMap((prev) => ({ ...prev, [productId]: list }));
+      },
+      (err) => console.warn('Reviews read error:', err?.message)
+    );
+  }, [firebaseUser]);
+
+  const addReview = useCallback(
+    async (review) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return false;
+      const cleanText = String(review.text || '').trim().slice(0, 1000);
+      if (!cleanText) return false;
+      try {
+        await addDoc(collection(firestoreDb, 'product_reviews'), {
+          productId: String(review.productId || '').slice(0, 128),
+          userId: user.uid,
+          authorName: String(review.authorName || state.userProfile.displayName || user.displayName || 'Покупатель').slice(0, 80),
+          rating: Math.min(5, Math.max(1, Math.trunc(Number(review.rating || 5)))),
+          text: cleanText,
+          createdAt: serverTimestamp(),
+        });
+        showToast('Спасибо! Отзыв опубликован', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
+    },
+    [requireAuth, showToast, state.userProfile.displayName]
+  );
+
+  // Support chats (live messages subcollection)
+  const subscribeChatMessages = useCallback((chatId) => {
+    if (!firestoreDb || !firebaseUser || !chatId) return () => {};
+    return onSnapshot(
+      collection(firestoreDb, 'support_chats', chatId, 'messages'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data(), createdAt: tsToIso(d.data().createdAt) }))
+          .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+        setActiveChatMessages((prev) => ({ ...prev, [chatId]: list }));
+      },
+      (err) => console.warn('Chat messages error:', err?.message)
+    );
+  }, [firebaseUser]);
+
+  const sendChatMessage = useCallback(
+    async ({ chatId, subject, contextType = 'GENERAL', contextId = '', contextTitle = '', text, senderRole }) => {
+      const user = requireAuth();
+      if (!user || !firestoreDb) return null;
+      const clean = String(text || '').trim().slice(0, 1000);
+      if (!clean) return null;
+      const effectiveRole = isAdminUser ? 'ADMIN' : 'CUSTOMER';
+      const senderName =
+        effectiveRole === 'ADMIN'
+          ? state.adminProfile.displayName || 'Администратор'
+          : state.userProfile.displayName || user.displayName || 'Покупатель';
+      try {
+        let targetId = chatId;
+        if (!targetId) {
+          const suffix = contextId
+            ? `${contextType.toLowerCase()}_${safeFirestoreId(contextId, 'ctx')}`
+            : 'general';
+          targetId = `${user.uid}_${suffix}`.slice(0, 120);
+        }
+        const chatRef = doc(firestoreDb, 'support_chats', targetId);
+        const chatSnap = await getDoc(chatRef);
+        if (!chatSnap.exists()) {
+          await setDoc(chatRef, {
+            userId: user.uid,
+            userName: senderName.slice(0, 80),
+            subject: String(subject || 'Чат с поддержкой').trim().slice(0, 140),
+            contextType: String(contextType || 'GENERAL').slice(0, 32),
+            contextId: String(contextId || '').slice(0, 128),
+            contextTitle: String(contextTitle || '').slice(0, 160),
+            lastMessage: clean.slice(0, 500),
+            unreadForAdmin: effectiveRole === 'CUSTOMER',
+            unreadForUser: effectiveRole === 'ADMIN',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await addDoc(collection(chatRef, 'messages'), {
+          senderId: user.uid,
+          senderName: senderName.slice(0, 80),
+          senderRole: effectiveRole,
+          text: clean,
+          createdAt: serverTimestamp(),
+        });
+        await updateDoc(chatRef, {
+          lastMessage: clean.slice(0, 500),
+          unreadForAdmin: effectiveRole === 'CUSTOMER',
+          unreadForUser: effectiveRole === 'ADMIN',
+          updatedAt: serverTimestamp(),
+        });
+        if (effectiveRole === 'CUSTOMER') {
+          void notifyAdminChatMail({
+            senderName,
+            subject: subject || 'Чат с поддержкой',
+            contextTitle: contextTitle || '',
+            text: clean,
+            baseUrl: state.storeSettings?.paymentApiBaseUrl,
+          });
+        }
+        return targetId;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return null;
+      }
+    },
+    [
+      isAdminUser,
+      requireAuth,
+      showToast,
+      state.adminProfile.displayName,
+      state.storeSettings?.paymentApiBaseUrl,
+      state.userProfile.displayName,
+    ]
+  );
+
+  // Developer feedback
   const sendDeveloperFeedback = useCallback(
     async ({ category, subject, message }) => {
-      const record = {
-        id: `fb_${Date.now()}`,
-        category,
-        subject: subject.trim(),
-        message: message.trim(),
-        adminEmail: state.adminProfile.email || BOOTSTRAPPED_ADMIN_EMAIL,
-        appVersion: '11.62.0-web',
-        createdAt: new Date().toISOString(),
-      };
-      if (firestoreDb && firebaseUser) {
-        try {
-          await addDoc(collection(firestoreDb, 'developer_feedback'), {
-            ...record,
-            adminUid: firebaseUser.uid,
-            adminName: state.adminProfile.displayName || 'Администратор',
-            createdAt: serverTimestamp(),
-          });
-        } catch {
-          // ignore
-        }
+      const user = requireAuth();
+      if (!user || !firestoreDb || !isAdminUser) return false;
+      const safeCat = ['BUG', 'IDEA', 'QUESTION', 'PAYMENT'].includes(category) ? category : 'IDEA';
+      try {
+        await addDoc(collection(firestoreDb, 'developer_feedback'), {
+          adminUid: user.uid,
+          adminName: (state.adminProfile.displayName || user.displayName || 'Администратор').slice(0, 80),
+          adminEmail: (state.adminProfile.email || user.email || '').slice(0, 120),
+          category: safeCat,
+          subject: String(subject || '').trim().slice(0, 140),
+          message: String(message || '').trim().slice(0, 2000),
+          appVersion: '11.62.0-web',
+          createdAt: serverTimestamp(),
+        });
+        showToast('Обращение отправлено разработчику', 'success');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
       }
-      updateState((prev) => ({
-        ...prev,
-        developerFeedback: [record, ...prev.developerFeedback],
-      }));
-      showToast('Обращение отправлено разработчику', 'success');
     },
-    [firebaseUser, showToast, state.adminProfile, updateState]
+    [isAdminUser, requireAuth, showToast, state.adminProfile]
   );
 
   const markNotificationsRead = useCallback(
@@ -1105,7 +1722,16 @@ export function StoreProvider({ children }) {
       state,
       toast,
       firebaseUser,
+      authLoading,
+      dataLoading,
+      catalogRequiresAuth,
+      isAdminUser,
       isFirebaseConfigured,
+      authModalOpen,
+      openAuthModal,
+      closeAuthModal,
+      activeChatMessages,
+      productReviewsMap,
       userLocked,
       adminLocked,
       setUserLocked,
@@ -1116,20 +1742,23 @@ export function StoreProvider({ children }) {
       pushNotification,
       updateState,
       signInGoogle,
+      signInGoogleRedirect,
+      signInEmail,
+      registerEmail,
+      resendVerificationEmail,
+      resetPassword,
       signOut,
       addToCart,
       updateCartQty,
       removeFromCart,
       clearCart,
       toggleFavorite,
+      saveUserProfile,
       saveUserAddress,
       deleteUserAddress,
       addUserCard,
       setPrimaryUserCard,
       deleteUserCard,
-      addAdminPayoutCard,
-      setPrimaryAdminPayoutCard,
-      deleteAdminPayoutCard,
       createOrder,
       cancelOrder,
       adminUpdateOrder,
@@ -1139,9 +1768,16 @@ export function StoreProvider({ children }) {
       deleteSlider,
       saveStoreAddress,
       deleteStoreAddress,
+      saveStoreSettings,
       savePromoCode,
       deletePromoCode,
+      saveAdminProfile,
+      addAdminPayoutCard,
+      setPrimaryAdminPayoutCard,
+      deleteAdminPayoutCard,
+      subscribeProductReviews,
       addReview,
+      subscribeChatMessages,
       sendChatMessage,
       sendDeveloperFeedback,
       markNotificationsRead,
@@ -1150,6 +1786,15 @@ export function StoreProvider({ children }) {
       state,
       toast,
       firebaseUser,
+      authLoading,
+      dataLoading,
+      catalogRequiresAuth,
+      isAdminUser,
+      authModalOpen,
+      openAuthModal,
+      closeAuthModal,
+      activeChatMessages,
+      productReviewsMap,
       userLocked,
       adminLocked,
       pendingCheckoutUrl,
@@ -1157,20 +1802,23 @@ export function StoreProvider({ children }) {
       pushNotification,
       updateState,
       signInGoogle,
+      signInGoogleRedirect,
+      signInEmail,
+      registerEmail,
+      resendVerificationEmail,
+      resetPassword,
       signOut,
       addToCart,
       updateCartQty,
       removeFromCart,
       clearCart,
       toggleFavorite,
+      saveUserProfile,
       saveUserAddress,
       deleteUserAddress,
       addUserCard,
       setPrimaryUserCard,
       deleteUserCard,
-      addAdminPayoutCard,
-      setPrimaryAdminPayoutCard,
-      deleteAdminPayoutCard,
       createOrder,
       cancelOrder,
       adminUpdateOrder,
@@ -1180,9 +1828,16 @@ export function StoreProvider({ children }) {
       deleteSlider,
       saveStoreAddress,
       deleteStoreAddress,
+      saveStoreSettings,
       savePromoCode,
       deletePromoCode,
+      saveAdminProfile,
+      addAdminPayoutCard,
+      setPrimaryAdminPayoutCard,
+      deleteAdminPayoutCard,
+      subscribeProductReviews,
       addReview,
+      subscribeChatMessages,
       sendChatMessage,
       sendDeveloperFeedback,
       markNotificationsRead,

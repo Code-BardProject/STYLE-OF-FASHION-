@@ -11,6 +11,12 @@ import {
   verifyAmeriabankPayment,
   verifyIdramChecksum,
 } from './payments.js';
+import {
+  isSmtpConfigured,
+  sendAdminChatEmail,
+  sendPasswordResetEmail,
+  sendRegistrationEmails,
+} from './mailer.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 8787);
@@ -85,6 +91,7 @@ app.get('/api/health', (_req, res) => {
     firebaseReady,
     idramConfigured: isIdramConfigured(),
     ameriabankConfigured: isAmeriabankConfigured(),
+    smtpConfigured: isSmtpConfigured(),
   });
 });
 
@@ -168,6 +175,69 @@ app.post('/api/push/order-status', requireFirebaseUser, async (req, res) => {
     data: { orderId: String(orderId || ''), orderNumber: String(orderNumber || '') },
   });
   return res.json({ sentCount: response.successCount });
+});
+
+app.post('/api/mail/admin-chat', requireFirebaseUser, async (req, res) => {
+  if (!isSmtpConfigured()) {
+    return res.status(503).json({ error: 'SMTP не настроен на сервере.' });
+  }
+  const { senderName, subject, contextTitle, text } = req.body || {};
+  const cleanText = String(text || '').trim();
+  if (!cleanText) {
+    return res.status(400).json({ error: 'Пустое сообщение.' });
+  }
+  try {
+    await sendAdminChatEmail({
+      senderName: senderName || req.firebaseUser.name || 'Покупатель',
+      senderEmail: req.firebaseUser.email || '',
+      subject: subject || 'Новое сообщение в чате',
+      contextTitle: contextTitle || '',
+      text: cleanText,
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(502).json({ error: err?.message || 'Не удалось отправить письмо через SMTP.' });
+  }
+});
+
+app.post('/api/mail/welcome', requireFirebaseUser, async (req, res) => {
+  if (!isSmtpConfigured()) {
+    return res.status(503).json({ error: 'SMTP не настроен на сервере.' });
+  }
+  const { displayName } = req.body || {};
+  try {
+    await sendRegistrationEmails({
+      displayName: displayName || req.firebaseUser.name || 'Покупатель',
+      email: req.firebaseUser.email || '',
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(502).json({ error: err?.message || 'Не удалось отправить письмо регистрации.' });
+  }
+});
+
+app.post('/api/mail/password-reset', async (req, res) => {
+  if (!firebaseReady || !isSmtpConfigured()) {
+    return res.status(503).json({ error: 'SMTP или Firebase Admin SDK не настроен на сервере.' });
+  }
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ error: 'Введите корректный адрес электронной почты.' });
+  }
+  const publicBase = (process.env.PAYMENT_PUBLIC_BASE_URL || 'https://fashionstylee.duckdns.org').replace(/\/+$/, '');
+  try {
+    const resetLink = await admin.auth().generatePasswordResetLink(email, {
+      url: publicBase,
+    });
+    await sendPasswordResetEmail({ email, resetLink });
+    return res.json({ ok: true });
+  } catch (err) {
+    // Do not leak whether the email exists in Firebase Auth
+    if (err?.code === 'auth/user-not-found') {
+      return res.json({ ok: true });
+    }
+    return res.status(502).json({ error: 'Не удалось отправить письмо восстановления через SMTP.' });
+  }
 });
 
 app.listen(PORT, '0.0.0.0', () => {

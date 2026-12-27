@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   User,
   Settings,
@@ -43,7 +43,10 @@ const SECTIONS = [
 export function UserAccount({ initialSection = 'profile', chatContext, onClearChatContext }) {
   const {
     state,
+    firebaseUser,
+    openAuthModal,
     updateState,
+    saveUserProfile,
     saveUserAddress,
     deleteUserAddress,
     addUserCard,
@@ -51,9 +54,10 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
     deleteUserCard,
     toggleFavorite,
     addToCart,
+    subscribeChatMessages,
+    activeChatMessages,
     sendChatMessage,
     markNotificationsRead,
-    signInGoogle,
     signOut,
     setUserLocked,
     showToast,
@@ -86,6 +90,12 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
   const userNotifications = state.notifications.filter((n) => n.target === 'user');
   const favoriteProducts = state.products.filter((p) => state.favorites.includes(p.id));
   const activeChat = state.supportChats.find((c) => c.id === activeChatId) || state.supportChats[0];
+  const currentChatMessages = activeChat?.id ? activeChatMessages[activeChat.id] || [] : [];
+
+  useEffect(() => {
+    if (section !== 'contacts' || !activeChat?.id) return undefined;
+    return subscribeChatMessages(activeChat.id);
+  }, [section, activeChat?.id, subscribeChatMessages]);
 
   const enablePin = async () => {
     const clean = pinInput.replace(/\D/g, '');
@@ -132,12 +142,12 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
           <div className="page-kicker">Личный кабинет покупателя</div>
           <h1 className="page-title">{state.userProfile.displayName || 'Кабинет'}</h1>
         </div>
-        {!state.currentUser ? (
-          <button type="button" className="btn btn-primary btn-sm" onClick={signInGoogle}>
-            {t('signInGoogle')}
+        {!firebaseUser ? (
+          <button type="button" className="btn btn-primary btn-sm" onClick={openAuthModal}>
+            {t('signIn')}
           </button>
         ) : (
-          <span className="pill pill-success">{state.currentUser.email}</span>
+          <span className="pill pill-success">{firebaseUser.email}</span>
         )}
       </div>
 
@@ -223,7 +233,7 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => showToast('Личные данные сохранены', 'success')}
+                onClick={() => saveUserProfile(state.userProfile)}
               >
                 Сохранить профиль
               </button>
@@ -349,10 +359,12 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
+                onClick={async () => {
                   if (!addrForm.street.trim()) return;
-                  saveUserAddress(addrForm);
-                  setAddrForm({ ...addrForm, street: '', houseNumber: '', apartment: '' });
+                  const ok = await saveUserAddress(addrForm);
+                  if (ok) {
+                    setAddrForm({ ...addrForm, street: '', houseNumber: '', apartment: '' });
+                  }
                 }}
               >
                 <Plus size={15} /> Добавить адрес
@@ -419,8 +431,9 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
-                  if (addUserCard(cardForm)) {
+                onClick={async () => {
+                  const ok = await addUserCard(cardForm);
+                  if (ok) {
                     setCardForm({ rawNumber: '', holderName: '', expiry: '', brand: 'Visa', primaryFlag: false });
                   }
                 }}
@@ -565,10 +578,10 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
               )}
 
               <div className="chat-box">
-                {(activeChat?.messages || []).length === 0 ? (
-                  <p className="hint-text">Напишите сообщение администратору магазина — оно сразу появится в ADMIN/чаты.</p>
+                {currentChatMessages.length === 0 ? (
+                  <p className="hint-text">Напишите сообщение администратору магазина — оно сразу появится в ADMIN/чаты и в приложении.</p>
                 ) : (
-                  activeChat.messages.map((m) => (
+                  currentChatMessages.map((m) => (
                     <div key={m.id} className={`chat-bubble ${m.senderRole === 'CUSTOMER' ? 'me' : 'other'}`}>
                       <div style={{ fontSize: 11, opacity: 0.7 }}>{m.senderName}</div>
                       {m.text}
@@ -587,20 +600,21 @@ export function UserAccount({ initialSection = 'profile', chatContext, onClearCh
                 <button
                   type="button"
                   className="btn btn-accent"
-                  onClick={() => {
+                  onClick={async () => {
                     if (!chatText.trim()) return;
-                    const id = activeChat?.id || `chat_${Date.now()}`;
-                    setActiveChatId(id);
-                    sendChatMessage({
-                      chatId: id,
+                    const createdId = await sendChatMessage({
+                      chatId: activeChat?.id || '',
                       subject: chatContext?.subject || 'Обращение покупателя',
                       contextType: chatContext?.contextType || 'GENERAL',
                       contextTitle: chatContext?.contextTitle || '',
                       text: chatText,
                       senderRole: 'CUSTOMER',
                     });
-                    setChatText('');
-                    onClearChatContext?.();
+                    if (createdId) {
+                      setActiveChatId(createdId);
+                      setChatText('');
+                      onClearChatContext?.();
+                    }
                   }}
                 >
                   Отправить

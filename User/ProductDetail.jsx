@@ -1,28 +1,33 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, ShoppingBag, Heart, Star } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
 import { getProductImage } from '../src/shared/assets.js';
 import { formatAmd } from '../src/shared/constants.js';
 
 export function ProductDetailModal({ product, onClose }) {
-  const { state, addToCart, toggleFavorite, addReview } = useStore();
+  const { state, addToCart, toggleFavorite, addReview, subscribeProductReviews, productReviewsMap } = useStore();
   const [rating, setRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
 
+  useEffect(() => {
+    if (!product?.id) return undefined;
+    return subscribeProductReviews(product.id);
+  }, [product?.id, subscribeProductReviews]);
+
   if (!product) return null;
   const isFav = state.favorites.includes(product.id);
-  const reviews = state.reviews.filter((r) => r.productId === product.id);
+  const reviews = productReviewsMap[product.id] || [];
 
-  const submitReview = (e) => {
+  const submitReview = async (e) => {
     e.preventDefault();
     if (!reviewText.trim()) return;
-    addReview({
+    const ok = await addReview({
       productId: product.id,
       authorName: state.userProfile.displayName || 'Покупатель',
       rating,
       text: reviewText.trim(),
     });
-    setReviewText('');
+    if (ok) setReviewText('');
   };
 
   return (
@@ -69,7 +74,21 @@ export function ProductDetailModal({ product, onClose }) {
           </div>
           <div className="card-muted">
             <div className="hint-text">Обивка / отделка</div>
-            <strong>{product.upholsteryMaterial || product.finishName}</strong>
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {product.finishHex && (
+                <span
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: '50%',
+                    background: product.finishHex,
+                    border: '1px solid var(--border)',
+                    display: 'inline-block',
+                  }}
+                />
+              )}
+              {product.upholsteryMaterial || product.finishName}
+            </strong>
           </div>
         </div>
 

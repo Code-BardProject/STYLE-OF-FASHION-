@@ -6,14 +6,14 @@ import { getCategoryImage, getProductImage } from '../src/shared/assets.js';
 import { localizedLabel, useT } from '../src/shared/i18n.js';
 
 export function UserMenu({ onOpenProduct }) {
-  const { state, addToCart, toggleFavorite } = useStore();
+  const { state, firebaseUser, catalogRequiresAuth, dataLoading, openAuthModal, addToCart, toggleFavorite } = useStore();
   const t = useT(state.lang);
   const [selectedCat, setSelectedCat] = useState('ALL');
   const [selectedSub, setSelectedSub] = useState('');
   const [onlyPickup, setOnlyPickup] = useState(false);
   const [onlyDiscount, setOnlyDiscount] = useState(false);
   const [sortBy, setSortBy] = useState('popular');
-  const [maxPrice, setMaxPrice] = useState(500000);
+  const [maxPrice, setMaxPrice] = useState(1000000);
 
   const activeCategoryObj = FURNITURE_CATEGORIES.find((c) => c.id === selectedCat);
 
@@ -38,7 +38,7 @@ export function UserMenu({ onOpenProduct }) {
     setOnlyPickup(false);
     setOnlyDiscount(false);
     setSortBy('popular');
-    setMaxPrice(500000);
+    setMaxPrice(1000000);
   };
 
   return (
@@ -149,6 +149,26 @@ export function UserMenu({ onOpenProduct }) {
           </div>
         </div>
       </div>
+
+      {!firebaseUser && catalogRequiresAuth ? (
+        <div className="card stack-sm" style={{ textAlign: 'center', padding: 36 }}>
+          <strong>{t('requireSignInTitle')}</strong>
+          <p className="hint-text">{t('requireSignInBody')}</p>
+          <div>
+            <button type="button" className="btn btn-accent" onClick={openAuthModal}>
+              {t('openAuthBtn')}
+            </button>
+          </div>
+        </div>
+      ) : dataLoading ? (
+        <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+          <p className="hint-text">Загрузка каталога из Firebase...</p>
+        </div>
+      ) : products.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+          <p className="hint-text">В выбранной категории пока нет товаров.</p>
+        </div>
+      ) : null}
 
       <div className="grid-products">
         {products.map((product) => {

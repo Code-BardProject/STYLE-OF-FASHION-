@@ -43,7 +43,7 @@ export function AdminOrders() {
         <div className="card" style={{ textAlign: 'center', padding: 40 }}>
           <Package size={36} style={{ margin: '0 auto', color: 'var(--ink-muted)' }} />
           <p className="hint-text" style={{ marginTop: 10 }}>
-            Заказов в этом статусе пока нет. Оформите тестовый заказ в разделе «Покупатель».
+            Заказов в этом статусе пока нет.
           </p>
         </div>
       ) : (

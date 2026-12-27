@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Home,
   LayoutGrid,
@@ -11,19 +11,23 @@ import {
   ShieldCheck,
   Sun,
   Moon,
-  Wifi,
-  WifiOff,
+  LogIn,
+  Globe,
+  ChevronDown,
+  Download,
 } from 'lucide-react';
 import { useStore } from './shared/store.js';
 import { APP_IMAGES } from './shared/assets.js';
-import { useT } from './shared/i18n.js';
+import { LANGUAGE_OPTIONS, useT } from './shared/i18n.js';
 import { SecurityLockGate } from './shared/SecurityLockGate.jsx';
+import { AuthModal } from './shared/AuthModal.jsx';
 
 import { UserHome } from '../User/Home.jsx';
 import { UserMenu } from '../User/Menu.jsx';
 import { UserCart } from '../User/Cart.jsx';
 import { UserOrders } from '../User/Orders.jsx';
 import { UserAccount } from '../User/Account.jsx';
+import { DownloadPage } from '../User/download.jsx';
 import { ProductDetailModal } from '../User/ProductDetail.jsx';
 
 import { AdminProducts } from '../ADMIN/Products.jsx';
@@ -36,8 +40,9 @@ export default function App() {
   const {
     state,
     toast,
-    isFirebaseConfigured,
     firebaseUser,
+    isAdminUser,
+    openAuthModal,
     userLocked,
     adminLocked,
     setUserLocked,
@@ -53,14 +58,24 @@ export default function App() {
   const [accountInitialSection, setAccountInitialSection] = useState('profile');
 
   const cartCount = state.cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  const isAdmin = state.mode === 'admin';
+  const isAdmin = isAdminUser && state.mode === 'admin';
+
+  useEffect(() => {
+    if (!firebaseUser && (userTab === 'orders' || userTab === 'account')) {
+      setUserTab('home');
+    }
+  }, [firebaseUser, userTab]);
 
   const userNav = [
     { id: 'home', label: t('navHome'), icon: Home },
     { id: 'menu', label: t('navMenu'), icon: LayoutGrid },
     { id: 'cart', label: t('navCart'), icon: ShoppingCart, badge: cartCount },
-    { id: 'orders', label: t('navOrders'), icon: Package },
-    { id: 'account', label: t('navAccount'), icon: User },
+    ...(firebaseUser
+      ? [
+          { id: 'orders', label: t('navOrders'), icon: Package },
+          { id: 'account', label: t('navAccount'), icon: User },
+        ]
+      : []),
   ];
 
   const adminNav = [
@@ -81,59 +96,133 @@ export default function App() {
     setUserTab('account');
   };
 
+  const handleAuthNavigate = (targetMode, tab) => {
+    if (targetMode === 'admin') {
+      setAdminTab(tab || 'products');
+    } else {
+      setUserTab(tab || 'home');
+    }
+  };
+
+  const handleOpenDownload = () => {
+    if (isAdmin) {
+      updateState({ mode: 'user' });
+    }
+    setUserTab('download');
+  };
+
+  const userDisplayName =
+    state.userProfile.displayName || firebaseUser?.displayName || firebaseUser?.email?.split('@')[0] || '';
+  const userInitial = (userDisplayName || 'U').trim().charAt(0).toUpperCase();
+
+  const liveActiveProduct = activeProduct
+    ? state.products.find((p) => p.id === activeProduct.id) || activeProduct
+    : null;
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand-row" onClick={() => setActiveTab(isAdmin ? 'products' : 'home')}>
-            <img src={APP_IMAGES.logo} alt={t('brand')} className="brand-logo" />
-            <div>
+            <div className="brand-logo-wrap">
+              <img src={APP_IMAGES.logo} alt={t('brand')} className="brand-logo-img" />
+            </div>
+            <div className="topbar-brand-block">
               <div className="brand-name">{t('brand')}</div>
               <div className="brand-sub">{t('brandSub')}</div>
             </div>
           </div>
 
-          <div className="topbar-controls">
-            <span className={`status-pill ${isFirebaseConfigured && firebaseUser ? 'live' : ''}`}>
-              {isFirebaseConfigured && firebaseUser ? <Wifi size={13} /> : <WifiOff size={13} />}
-              {isFirebaseConfigured && firebaseUser ? t('firebaseLiveBadge') : t('localModeBadge')}
-            </span>
+          <nav className="topbar-nav" aria-label="Основная навигация">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`topbar-nav-btn ${active ? (isAdmin ? 'active-admin' : 'active') : ''}`}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  <Icon size={16} />
+                  <span>{item.label}</span>
+                  {item.badge > 0 && <span className="badge-count topbar-badge">{item.badge}</span>}
+                </button>
+              );
+            })}
+          </nav>
 
-            <div className="mode-switch" role="tablist" aria-label="Режим приложения">
+          <div className="topbar-controls">
+            <div className="lang-dropdown-wrap topbar-lang-wrap">
+              <Globe size={15} className="lang-dropdown-icon" />
+              <select
+                aria-label={t('languageLabel')}
+                title={t('languageLabel')}
+                className="lang-dropdown topbar-lang-dropdown"
+                value={state.lang}
+                onChange={(e) => updateState({ lang: e.target.value })}
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.code.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="lang-dropdown-chevron" />
+            </div>
+
+            {!isAdmin && (
               <button
                 type="button"
-                className={`mode-btn ${!isAdmin ? 'active' : ''}`}
-                onClick={() => updateState({ mode: 'user' })}
+                className={`icon-btn topbar-download-btn ${userTab === 'download' ? 'active' : ''}`}
+                title={t('navDownload')}
+                aria-label={t('navDownload')}
+                onClick={handleOpenDownload}
               >
-                {t('switchUser')}
+                <Download size={17} />
               </button>
-              <button
-                type="button"
-                className={`mode-btn ${isAdmin ? 'active-admin' : ''}`}
-                onClick={() => updateState({ mode: 'admin' })}
-              >
-                {t('switchAdmin')}
-              </button>
+            )}
+
+            <div className="topbar-auth-desktop">
+              {firebaseUser ? (
+                <button
+                  type="button"
+                  className="account-topbar-btn"
+                  onClick={openAuthModal}
+                  title={firebaseUser.email || userDisplayName}
+                >
+                  {firebaseUser.photoURL ? (
+                    <img src={firebaseUser.photoURL} alt="" className="topbar-avatar" />
+                  ) : (
+                    <span className="topbar-avatar-fallback">{userInitial}</span>
+                  )}
+                  <span className="topbar-user-name">{userDisplayName}</span>
+                  {isAdminUser && (
+                    <span className="pill pill-accent" style={{ padding: '2px 7px', fontSize: 10 }}>
+                      ADMIN
+                    </span>
+                  )}
+                  {!isAdminUser && state.orders.length > 0 && (
+                    <span className="badge-count">{state.orders.length}</span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={openAuthModal}
+                >
+                  <LogIn size={15} />
+                  <span>{t('signIn')}</span>
+                </button>
+              )}
             </div>
 
             <button
               type="button"
               className="icon-btn"
-              title="Язык (RU / HY / EN)"
-              onClick={() => {
-                const order = ['ru', 'hy', 'en'];
-                const next = order[(order.indexOf(state.lang) + 1) % order.length];
-                updateState({ lang: next });
-              }}
-              style={{ fontWeight: 700, fontSize: 12 }}
-            >
-              {state.lang.toUpperCase()}
-            </button>
-
-            <button
-              type="button"
-              className="icon-btn"
               title="Тема день / ночь"
+              aria-label="Тема день / ночь"
               onClick={() => updateState({ theme: state.theme === 'light' ? 'dark' : 'light' })}
             >
               {state.theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
@@ -143,35 +232,16 @@ export default function App() {
       </header>
 
       <div className="workspace">
-        <aside className="side-rail" aria-label="Основная навигация">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`rail-btn ${active ? (isAdmin ? 'active-admin' : 'active') : ''}`}
-                onClick={() => setActiveTab(item.id)}
-              >
-                <span className="rail-btn-left">
-                  <Icon size={18} />
-                  <span>{item.label}</span>
-                </span>
-                {item.badge > 0 && <span className="badge-count">{item.badge}</span>}
-              </button>
-            );
-          })}
-        </aside>
-
         <main style={{ minWidth: 0 }}>
           {!isAdmin && userTab === 'home' && (
             <UserHome onOpenProduct={setActiveProduct} onNavigate={setUserTab} />
           )}
           {!isAdmin && userTab === 'menu' && <UserMenu onOpenProduct={setActiveProduct} />}
           {!isAdmin && userTab === 'cart' && <UserCart onNavigate={setUserTab} />}
-          {!isAdmin && userTab === 'orders' && <UserOrders onOpenChat={openChatFromOrder} />}
-          {!isAdmin && userTab === 'account' && (
+          {!isAdmin && firebaseUser && userTab === 'orders' && (
+            <UserOrders onOpenChat={openChatFromOrder} />
+          )}
+          {!isAdmin && firebaseUser && userTab === 'account' && (
             <UserAccount
               key={accountInitialSection}
               initialSection={accountInitialSection}
@@ -179,6 +249,7 @@ export default function App() {
               onClearChatContext={() => setChatContext(null)}
             />
           )}
+          {!isAdmin && userTab === 'download' && <DownloadPage onNavigate={setUserTab} />}
 
           {isAdmin && adminTab === 'products' && <AdminProducts />}
           {isAdmin && adminTab === 'sliders' && <AdminSliders />}
@@ -206,10 +277,21 @@ export default function App() {
               </button>
             );
           })}
+          {!firebaseUser && (
+            <button
+              type="button"
+              className="bnav-btn"
+              onClick={openAuthModal}
+            >
+              <LogIn size={19} />
+              <span>{t('signIn')}</span>
+            </button>
+          )}
         </div>
       </nav>
 
-      <ProductDetailModal product={activeProduct} onClose={() => setActiveProduct(null)} />
+      <ProductDetailModal product={liveActiveProduct} onClose={() => setActiveProduct(null)} />
+      <AuthModal onNavigate={handleAuthNavigate} />
 
       {!isAdmin && userLocked && (
         <SecurityLockGate

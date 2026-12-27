@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   User,
   Settings,
@@ -52,7 +52,11 @@ const SECTIONS = [
 export function AdminAccount() {
   const {
     state,
+    firebaseUser,
+    openAuthModal,
     updateState,
+    saveAdminProfile,
+    saveStoreSettings,
     saveStoreAddress,
     deleteStoreAddress,
     addAdminPayoutCard,
@@ -60,11 +64,12 @@ export function AdminAccount() {
     deleteAdminPayoutCard,
     savePromoCode,
     deletePromoCode,
+    subscribeChatMessages,
+    activeChatMessages,
     sendChatMessage,
     sendDeveloperFeedback,
     markNotificationsRead,
     setAdminLocked,
-    signInGoogle,
     signOut,
     showToast,
   } = useStore();
@@ -109,6 +114,13 @@ export function AdminAccount() {
 
   const adminNotifications = state.notifications.filter((n) => n.target === 'admin');
   const activeChat = state.supportChats.find((c) => c.id === selectedChatId) || state.supportChats[0];
+  const currentChatMessages = activeChat?.id ? activeChatMessages[activeChat.id] || [] : [];
+
+  useEffect(() => {
+    if (section !== 'chats' || !activeChat?.id) return undefined;
+    return subscribeChatMessages(activeChat.id);
+  }, [section, activeChat?.id, subscribeChatMessages]);
+
   const resolvedBank =
     payoutForm.bankName === 'Другой банк' ? payoutForm.customBank.trim() : payoutForm.bankName;
 
@@ -175,12 +187,12 @@ export function AdminAccount() {
           <div className="page-kicker">ADMIN · Кабинет администратора</div>
           <h1 className="page-title">{state.adminProfile.displayName || 'Администратор'}</h1>
         </div>
-        {!state.currentUser ? (
-          <button type="button" className="btn btn-primary btn-sm" onClick={signInGoogle}>
-            {t('signInGoogle')}
+        {!firebaseUser ? (
+          <button type="button" className="btn btn-primary btn-sm" onClick={openAuthModal}>
+            {t('signIn')}
           </button>
         ) : (
-          <span className="pill pill-success">{state.currentUser.email}</span>
+          <span className="pill pill-success">{firebaseUser.email}</span>
         )}
       </div>
 
@@ -255,7 +267,7 @@ export function AdminAccount() {
                   />
                 </div>
               </div>
-              <button type="button" className="btn btn-primary" onClick={() => showToast('Профиль сохранён', 'success')}>
+              <button type="button" className="btn btn-primary" onClick={() => saveAdminProfile(state.adminProfile)}>
                 Сохранить профиль
               </button>
             </>
@@ -436,6 +448,14 @@ export function AdminAccount() {
                     />
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={() => saveStoreSettings(state.storeSettings)}
+                >
+                  Сохранить настройки магазина
+                </button>
               </div>
             </>
           )}
@@ -505,10 +525,12 @@ export function AdminAccount() {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
+                onClick={async () => {
                   if (!shopForm.name.trim() || !shopForm.street.trim()) return;
-                  saveStoreAddress(shopForm);
-                  setShopForm({ ...shopForm, name: '', street: '', building: '' });
+                  const ok = await saveStoreAddress(shopForm);
+                  if (ok) {
+                    setShopForm({ ...shopForm, name: '', street: '', building: '' });
+                  }
                 }}
               >
                 <Plus size={15} /> Добавить магазин / склад
@@ -619,8 +641,9 @@ export function AdminAccount() {
               <button
                 type="button"
                 className="btn btn-accent"
-                onClick={() => {
-                  if (addAdminPayoutCard({ ...payoutForm, bankName: resolvedBank })) {
+                onClick={async () => {
+                  const ok = await addAdminPayoutCard({ ...payoutForm, bankName: resolvedBank });
+                  if (ok) {
                     setPayoutForm({ ...payoutForm, rawNumber: '', holderName: '', expiry: '', customBank: '' });
                   }
                 }}
@@ -680,9 +703,11 @@ export function AdminAccount() {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
-                  savePromoCode(promoForm);
-                  setPromoForm({ code: '', description: '', discountPercent: 10, minOrderRub: 30000, active: true });
+                onClick={async () => {
+                  const ok = await savePromoCode(promoForm);
+                  if (ok) {
+                    setPromoForm({ code: '', description: '', discountPercent: 10, minOrderRub: 30000, active: true });
+                  }
                 }}
               >
                 Сохранить промокод
@@ -722,12 +747,16 @@ export function AdminAccount() {
                     ))}
                   </div>
                   <div className="chat-box">
-                    {(activeChat?.messages || []).map((m) => (
-                      <div key={m.id} className={`chat-bubble ${m.senderRole === 'ADMIN' ? 'me' : 'other'}`}>
-                        <div style={{ fontSize: 11, opacity: 0.7 }}>{m.senderName}</div>
-                        {m.text}
-                      </div>
-                    ))}
+                    {currentChatMessages.length === 0 ? (
+                      <p className="hint-text">Сообщений в этом чате пока нет.</p>
+                    ) : (
+                      currentChatMessages.map((m) => (
+                        <div key={m.id} className={`chat-bubble ${m.senderRole === 'ADMIN' ? 'me' : 'other'}`}>
+                          <div style={{ fontSize: 11, opacity: 0.7 }}>{m.senderName}</div>
+                          {m.text}
+                        </div>
+                      ))
+                    )}
                   </div>
                   <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
                     <input
@@ -739,14 +768,14 @@ export function AdminAccount() {
                     <button
                       type="button"
                       className="btn btn-accent"
-                      onClick={() => {
+                      onClick={async () => {
                         if (!activeChat || !adminReply.trim()) return;
-                        sendChatMessage({
+                        const ok = await sendChatMessage({
                           chatId: activeChat.id,
                           text: adminReply,
                           senderRole: 'ADMIN',
                         });
-                        setAdminReply('');
+                        if (ok) setAdminReply('');
                       }}
                     >
                       Ответить
@@ -863,10 +892,12 @@ export function AdminAccount() {
               <button
                 type="button"
                 className="btn btn-accent"
-                onClick={() => {
+                onClick={async () => {
                   if (!fbForm.subject.trim() || !fbForm.message.trim()) return;
-                  sendDeveloperFeedback(fbForm);
-                  setFbForm({ category: 'BUG', subject: '', message: '' });
+                  const ok = await sendDeveloperFeedback(fbForm);
+                  if (ok) {
+                    setFbForm({ category: 'BUG', subject: '', message: '' });
+                  }
                 }}
               >
                 Отправить разработчику
