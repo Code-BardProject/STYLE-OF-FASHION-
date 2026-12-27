@@ -1,0 +1,17 @@
+{
+  "name": "stil-mody-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Серверная часть «Стиль Моды»: Idram, Ameriabank vPOS и Firebase Cloud Messaging",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.2.0"
+  }
+}
