@@ -1,0 +1,17 @@
+appId: com.aistudio.kronamebel.xqvrkm
+productName: Стиль Моды
+extraMetadata:
+  APP_MODE: user
+directories:
+  output: .
+files:
+  - main.cjs
+  - package.json
+  - from: ../dist
+    to: ../dist
+  - from: ../assets/icon
+    to: ../assets/icon
+win:
+  target:
+    - portable
+  artifactName: стиль-мода.exe
