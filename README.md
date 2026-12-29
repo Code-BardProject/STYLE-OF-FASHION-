@@ -92,3 +92,18 @@ npm start                 # Сервер поднимется на http://localh
 - `POST /api/payments/ameriabank/init` — инициализация Ameriabank vPOS 3.1 (требуется Firebase ID Token)
 - `GET /api/payments/ameriabank/callback` — проверка оплаты `GetPaymentDetails` и обновление заказа
 - `POST /api/push/order-status` — отправка FCM-уведомлений (только администраторам)
+
+
+
+
+ созавай и СМОТРИ ПЛАТФОРМИ ПРИЛОЖЕНИЯ РАЗДЕЛЕНИ НА НЕСКОЛКО ЧЕСТЕЙ ADMIN-стиль-мода.apk ДЛЯ АДМИНИСТРАТОРА , Стиль-МодА.apk ДЛЯ ПОЛЗОВАТЕЛЕЙ ТОЖЕ САМОЕ ДЛЯ IOS И смотри,  файлы приложения пусть будут в своих соответствующих папках, то есть для Андроид
+ стиль-мод/apk/ADMIN-стиль-мода.apk , стиль-мод/apk/Стиль-Мода.apk и для iOS папка стиль-мод/iOS/ADMIN-стиль-мод.IPA , стиль-мод/iOS/стиль-мода.IPA . Пусть там отображаются наши приложения.
+
+
+
+
+ОПУБЛИККУЙ В НАШ ГИТХАБ https://github.com/Code-BardProject/STYLE-OF-FASHION-.git
+
+
+
+ стиль-мод/desktop/

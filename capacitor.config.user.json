@@ -1,0 +1,14 @@
+{
+  "appId": "com.aistudio.kronamebel.xqvrkm",
+  "appName": "Стиль Моды",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "appendUserAgent": "StilModyUserApp"
+  },
+  "ios": {
+    "contentInset": "automatic"
+  }
+}
