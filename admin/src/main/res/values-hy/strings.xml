@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Ստիլ Մոդի Ադմին</string>
+    <string name="admin_orders_channel_name">Նոր պատվերներ (Ադմին)</string>
+    <string name="admin_orders_channel_desc">Ձայնային և թրթռման ծանուցումներ հաճախորդների նոր պատվերների մասին</string>
+</resources>

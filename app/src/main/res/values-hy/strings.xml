@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Ստիլ Մոդի</string>
+    <string name="fcm_orders_channel_name">«Ստիլ Մոդի» պատվերների կարգավիճակներ</string>
+    <string name="fcm_orders_channel_desc">Ակնթարթային push-ծանուցումներ պատվերի կարգավիճակը թարմացնելիս</string>
+</resources>

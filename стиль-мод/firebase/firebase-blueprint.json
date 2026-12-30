@@ -1,0 +1,345 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Customer profile with contact info, default address, and preferred pickup showroom.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "defaultAddress": { "type": "string" },
+        "country": { "type": "string" },
+        "region": { "type": "string" },
+        "city": { "type": "string" },
+        "village": { "type": "string" },
+        "street": { "type": "string" },
+        "houseNumber": { "type": "string" },
+        "houseDrop": { "type": "string" },
+        "building": { "type": "string" },
+        "floor": { "type": "string" },
+        "apartment": { "type": "string" },
+        "preferredShowroomId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "phone", "defaultAddress", "preferredShowroomId", "createdAt", "updatedAt"]
+    },
+    "SavedAddress": {
+      "title": "SavedAddress",
+      "description": "Customer saved delivery address.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "country": { "type": "string" },
+        "region": { "type": "string" },
+        "city": { "type": "string" },
+        "village": { "type": "string" },
+        "street": { "type": "string" },
+        "houseNumber": { "type": "string" },
+        "houseDrop": { "type": "string" },
+        "building": { "type": "string" },
+        "floor": { "type": "string" },
+        "apartment": { "type": "string" },
+        "entranceNote": { "type": "string" },
+        "primaryFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "street", "apartment", "entranceNote", "primaryFlag", "createdAt", "updatedAt"]
+    },
+    "MaskedCard": {
+      "title": "MaskedCard",
+      "description": "Tokenized/masked bank card metadata (last 4 digits only, never raw card numbers).",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string" },
+        "last4": { "type": "string" },
+        "expiry": { "type": "string" },
+        "holderName": { "type": "string" },
+        "primaryFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brand", "last4", "expiry", "holderName", "primaryFlag", "createdAt", "updatedAt"]
+    },
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Registered administrator account profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "email": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "phone": { "type": "string" },
+        "branchShowroomId": { "type": "string" },
+        "avatarDataUri": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "roleTitle", "phone", "branchShowroomId", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Furniture product published by an administrator and displayed in the customer catalog.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "article": { "type": "string" },
+        "category": { "type": "string" },
+        "subCategory": { "type": "string" },
+        "priceRub": { "type": "integer" },
+        "oldPriceRub": { "type": "integer" },
+        "widthCm": { "type": "integer" },
+        "depthCm": { "type": "integer" },
+        "heightCm": { "type": "integer" },
+        "frameMaterial": { "type": "string" },
+        "upholsteryMaterial": { "type": "string" },
+        "badge": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "coverImageData": { "type": "string" },
+        "mediaCount": { "type": "integer" },
+        "finishName": { "type": "string" },
+        "finishHex": { "type": "integer" },
+        "colorVariants": { "type": "array" },
+        "pickupToday": { "type": "boolean" },
+        "deliveryDays": { "type": "string" },
+        "description": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "subtitle", "category", "priceRub", "oldPriceRub",
+        "widthCm", "depthCm", "heightCm", "frameMaterial", "upholsteryMaterial",
+        "badge", "imageKey", "finishName", "finishHex", "pickupToday",
+        "deliveryDays", "description", "published", "createdByUid",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ProductMedia": {
+      "title": "ProductMedia",
+      "description": "Gallery image or video metadata attached to a product.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["IMAGE", "VIDEO"] },
+        "thumbnailDataUri": { "type": "string" },
+        "videoDataUri": { "type": "string" },
+        "localUri": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "variantColorName": { "type": "string" },
+        "variantColorHex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "mediaType", "thumbnailDataUri", "videoDataUri", "localUri", "fileName", "mimeType", "durationMs", "sortOrder", "createdAt"]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Base64 video chunk subdocument enabling cross-device full video playback.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "mediaId": { "type": "string" },
+        "chunkIndex": { "type": "integer" },
+        "data": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "mediaId", "chunkIndex", "data", "createdAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Shopping cart furniture line item.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "selectedFinish": { "type": "string" },
+        "selectedFinishHex": { "type": "integer" },
+        "unitPriceRub": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "title", "category", "selectedFinish", "selectedFinishHex", "unitPriceRub", "quantity", "imageKey", "createdAt", "updatedAt"]
+    },
+    "FavoriteItem": {
+      "title": "FavoriteItem",
+      "description": "Saved favorite furniture item.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Shared customer order visible to the owning customer and administrators.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "userId": { "type": "string" },
+        "fulfillmentType": { "type": "string", "enum": ["DELIVERY", "PICKUP"] },
+        "status": { "type": "string", "enum": ["CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "IN_TRANSIT", "DELIVERED", "CANCELLED"] },
+        "recipientName": { "type": "string" },
+        "recipientPhone": { "type": "string" },
+        "recipientEmail": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "country": { "type": "string" },
+        "region": { "type": "string" },
+        "city": { "type": "string" },
+        "village": { "type": "string" },
+        "street": { "type": "string" },
+        "houseNumber": { "type": "string" },
+        "houseDrop": { "type": "string" },
+        "building": { "type": "string" },
+        "floor": { "type": "string" },
+        "apartment": { "type": "string" },
+        "pickupShowroomId": { "type": "string" },
+        "pickupShowroomName": { "type": "string" },
+        "pickupCode": { "type": "string" },
+        "deliverySlot": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["SBP", "CARD_ONLINE", "ON_RECEIPT"] },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "PENDING_ON_RECEIPT", "REFUNDED"] },
+        "cardLast4": { "type": "string" },
+        "cardBrand": { "type": "string" },
+        "promoCode": { "type": "string" },
+        "subtotalRub": { "type": "integer" },
+        "discountRub": { "type": "integer" },
+        "deliveryFeeRub": { "type": "integer" },
+        "totalRub": { "type": "integer" },
+        "comment": { "type": "string" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber", "userId", "fulfillmentType", "status",
+        "recipientName", "recipientPhone", "deliveryAddress",
+        "pickupShowroomId", "pickupShowroomName", "pickupCode",
+        "deliverySlot", "paymentMethod", "paymentStatus",
+        "cardLast4", "cardBrand", "promoCode",
+        "subtotalRub", "discountRub", "deliveryFeeRub", "totalRub",
+        "comment", "items", "createdAt", "updatedAt"
+      ]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Global boutique configuration controlled by administrators.",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string" },
+        "supportPhone": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "freeDeliveryThresholdRub": { "type": "integer" },
+        "deliveryFeeRub": { "type": "integer" },
+        "promoCodeLabel": { "type": "string" },
+        "globalDiscountPercent": { "type": "integer" },
+        "promoEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeName", "supportPhone", "supportEmail", "freeDeliveryThresholdRub", "deliveryFeeRub", "promoCodeLabel", "updatedAt"]
+    },
+    "StoreAddress": {
+      "title": "StoreAddress",
+      "description": "Boutique showroom / store address created by administrator.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "country": { "type": "string" },
+        "region": { "type": "string" },
+        "city": { "type": "string" },
+        "street": { "type": "string" },
+        "building": { "type": "string" },
+        "floor": { "type": "string" },
+        "number": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "country", "region", "city", "street", "building", "floor", "number", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HeroSlider": {
+      "title": "HeroSlider",
+      "description": "Promotional hero banner slider created by administrator with photo/video background, styled text, CTA button, and discount badge.",
+      "type": "object",
+      "properties": {
+        "mediaType": { "type": "string", "enum": ["IMAGE", "VIDEO"] },
+        "backgroundImageData": { "type": "string" },
+        "backgroundVideoDataUri": { "type": "string" },
+        "videoChunkCount": { "type": "integer" },
+        "videoFileName": { "type": "string" },
+        "videoMimeType": { "type": "string" },
+        "headingText": { "type": "string" },
+        "headingSize": { "type": "string", "enum": ["HEADING", "SUBHEADING", "MEDIUM", "SMALL"] },
+        "headingColorHex": { "type": "integer" },
+        "descriptionText": { "type": "string" },
+        "descriptionColorHex": { "type": "integer" },
+        "ctaLabel": { "type": "string" },
+        "ctaAction": {
+          "type": "string",
+          "enum": ["NEXT_SLIDE", "PRODUCT", "CATEGORY", "PICKUP_TODAY", "CATALOG_DISCOUNTS", "CATALOG_ALL", "PROMO_CART", "EXTERNAL_URL"]
+        },
+        "ctaProductId": { "type": "string" },
+        "ctaProductTitle": { "type": "string" },
+        "ctaCategory": { "type": "string" },
+        "ctaPromoCode": { "type": "string" },
+        "ctaExternalUrl": { "type": "string" },
+        "discountBadge": { "type": "string" },
+        "slideDurationSeconds": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "mediaType", "backgroundImageData", "backgroundVideoDataUri", "videoChunkCount",
+        "videoFileName", "videoMimeType", "headingText", "headingSize", "headingColorHex",
+        "descriptionText", "descriptionColorHex", "ctaLabel", "ctaAction", "discountBadge",
+        "slideDurationSeconds", "sortOrder", "published", "createdByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "SliderChunk": {
+      "title": "SliderChunk",
+      "description": "Base64 video chunk subdocument for hero slider video backgrounds.",
+      "type": "object",
+      "properties": {
+        "sliderId": { "type": "string" },
+        "chunkIndex": { "type": "integer" },
+        "data": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sliderId", "chunkIndex", "data", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Customer profile." },
+    "/users/{userId}/addresses/{addressId}": { "schema": { "$ref": "#/entities/SavedAddress" }, "description": "Customer saved delivery addresses." },
+    "/users/{userId}/cards/{cardId}": { "schema": { "$ref": "#/entities/MaskedCard" }, "description": "Customer masked payment cards." },
+    "/users/{userId}/cart/{cartItemId}": { "schema": { "$ref": "#/entities/CartItem" }, "description": "Customer shopping cart." },
+    "/users/{userId}/favorites/{productId}": { "schema": { "$ref": "#/entities/FavoriteItem" }, "description": "Customer favorites." },
+    "/admins/{adminId}": { "schema": { "$ref": "#/entities/AdminProfile" }, "description": "Registered administrators." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Shared furniture catalog managed by admin." },
+    "/products/{productId}/media/{mediaId}": { "schema": { "$ref": "#/entities/ProductMedia" }, "description": "Product gallery images and videos." },
+    "/products/{productId}/media/{mediaId}/chunks/{chunkId}": { "schema": { "$ref": "#/entities/MediaChunk" }, "description": "Video binary chunks for cross-device playback." },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Shared customer orders and payment totals." },
+    "/store_settings/{settingId}": { "schema": { "$ref": "#/entities/StoreSettings" }, "description": "Global store settings document." },
+    "/store_addresses/{addressId}": { "schema": { "$ref": "#/entities/StoreAddress" }, "description": "Dynamic store addresses created by admin." },
+    "/sliders/{sliderId}": { "schema": { "$ref": "#/entities/HeroSlider" }, "description": "Hero banners managed by admin." },
+    "/sliders/{sliderId}/chunks/{chunkId}": { "schema": { "$ref": "#/entities/SliderChunk" }, "description": "Video binary chunks for hero slider backgrounds." }
+  }
+}

@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Стиль Моды</string>
+    <string name="fcm_orders_channel_id" translatable="false">stilmody_order_updates_v2</string>
+    <string name="fcm_orders_channel_name">Статусы заказов «Стиль Моды»</string>
+    <string name="fcm_orders_channel_desc">Мгновенные push-уведомления при изменении статуса вашего заказа администратором</string>
+</resources>

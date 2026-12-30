@@ -1,0 +1,6 @@
+{
+  "name": "Стиль Моды",
+  "description": "Магазин мебели и интерьера «Стиль Моды» с приложением покупателя и панелью администратора, каталогом, картами, доставкой и самовывозом.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
