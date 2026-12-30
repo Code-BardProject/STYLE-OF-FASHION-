@@ -1,12 +1,19 @@
-import React from 'react';
-import { Package, MessageCircle, RotateCcw, XCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { Package, MessageCircle, RotateCcw, XCircle, Receipt } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
-import { ORDER_STATUSES, PAYMENT_STATUSES, formatAmd } from '../src/shared/constants.js';
+import { ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES, formatAmd } from '../src/shared/constants.js';
 import { localizedLabel, useT } from '../src/shared/i18n.js';
+import { ReceiptModal } from '../src/shared/ReceiptModal.jsx';
 
 export function UserOrders({ onOpenChat }) {
   const { state, firebaseUser, openAuthModal, cancelOrder, addToCart, showToast } = useStore();
   const t = useT(state.lang);
+  const [receiptOrder, setReceiptOrder] = useState(null);
+
+  const paymentMethodLabel = (pmId) => {
+    const match = PAYMENT_METHODS.find((m) => m.id === pmId);
+    return match ? localizedLabel(match.label, state.lang) : pmId;
+  };
 
   const reorder = async (order) => {
     for (const line of order.items) {
@@ -76,7 +83,8 @@ export function UserOrders({ onOpenChat }) {
                   <div>
                     <strong style={{ fontSize: 17 }}>{order.orderNumber}</strong>
                     <div className="hint-text">
-                      {order.createdAt ? new Date(order.createdAt).toLocaleString('ru-RU') : '—'} · {order.paymentMethod}
+                      {order.createdAt ? new Date(order.createdAt).toLocaleString('ru-RU') : '—'} ·{' '}
+                      {paymentMethodLabel(order.paymentMethod)}
                     </div>
                   </div>
                   <div className="row-gap">
@@ -91,7 +99,10 @@ export function UserOrders({ onOpenChat }) {
                   {order.items.map((line, idx) => (
                     <div key={`${order.id}_${idx}`} className="row-between">
                       <span>
-                        {line.title} <span className="hint-text">({line.selectedFinish}) × {line.quantity}</span>
+                        {line.title}{' '}
+                        <span className="hint-text">
+                          {line.article ? `Арт. ${line.article} · ` : ''}({line.selectedFinish}) × {line.quantity}
+                        </span>
                       </span>
                       <strong>{formatAmd(line.unitPriceRub * line.quantity)}</strong>
                     </div>
@@ -107,7 +118,14 @@ export function UserOrders({ onOpenChat }) {
                   <strong style={{ fontSize: 18 }}>{formatAmd(order.totalRub)}</strong>
                 </div>
 
-                <div className="row-gap">
+                <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setReceiptOrder(order)}
+                  >
+                    <Receipt size={14} /> Чек
+                  </button>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => reorder(order)}>
                     <RotateCcw size={14} /> {t('ordersReorder')}
                   </button>
@@ -138,6 +156,15 @@ export function UserOrders({ onOpenChat }) {
             );
           })}
         </div>
+      )}
+
+      {receiptOrder && (
+        <ReceiptModal
+          mode="order"
+          order={receiptOrder}
+          lang={state.lang}
+          onClose={() => setReceiptOrder(null)}
+        />
       )}
     </div>
   );

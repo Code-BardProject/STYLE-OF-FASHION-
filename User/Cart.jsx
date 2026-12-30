@@ -9,12 +9,14 @@ import {
   Tag,
   CheckCircle2,
   AlertTriangle,
+  Receipt,
 } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
 import { DELIVERY_SLOTS, DELIVERY_SLOT_OPTIONS, PAYMENT_METHODS, formatAddress, formatAmd } from '../src/shared/constants.js';
 import { getProductImage } from '../src/shared/assets.js';
 import { localizedLabel, useT } from '../src/shared/i18n.js';
 import { initOnlinePayment } from '../src/shared/paymentApi.js';
+import { ReceiptModal } from '../src/shared/ReceiptModal.jsx';
 
 export function UserCart({ onNavigate }) {
   const {
@@ -45,6 +47,7 @@ export function UserCart({ onNavigate }) {
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [orderResult, setOrderResult] = useState(null);
+  const [showReceipt, setShowReceipt] = useState(false);
 
   useEffect(() => {
     if (!recipientName && state.userProfile.displayName) setRecipientName(state.userProfile.displayName);
@@ -171,6 +174,7 @@ export function UserCart({ onNavigate }) {
 
     setSubmitting(false);
     setOrderResult({ order: created, paymentInfo });
+    setShowReceipt(true);
   };
 
   if (orderResult) {
@@ -204,7 +208,11 @@ export function UserCart({ onNavigate }) {
             </a>
           )}
 
-          <div className="row-gap" style={{ justifyContent: 'center' }}>
+          <div className="row-gap" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-accent" onClick={() => setShowReceipt(true)}>
+              <Receipt size={16} />
+              <span>Открыть чек</span>
+            </button>
             <button type="button" className="btn btn-primary" onClick={() => onNavigate('orders')}>
               {t('cartGoOrders')}
             </button>
@@ -213,6 +221,15 @@ export function UserCart({ onNavigate }) {
             </button>
           </div>
         </div>
+
+        {showReceipt && (
+          <ReceiptModal
+            mode="order"
+            order={order}
+            lang={state.lang}
+            onClose={() => setShowReceipt(false)}
+          />
+        )}
       </div>
     );
   }

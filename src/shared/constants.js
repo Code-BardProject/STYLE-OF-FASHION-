@@ -72,7 +72,7 @@ export const PAYMENT_METHODS = [
   },
   {
     id: 'AMERIABANK',
-    label: { ru: 'Ameriabank vPOS', hy: 'Ameriabank vPOS', en: 'Ameriabank vPOS' },
+    label: { ru: 'Ameriabank', hy: 'Ameriabank', en: 'Ameriabank' },
     hint: {
       ru: 'Банковской картой ArCa / Visa / Mastercard',
       hy: 'ArCa / Visa / Mastercard քարտով',

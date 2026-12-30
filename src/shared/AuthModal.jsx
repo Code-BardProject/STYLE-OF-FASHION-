@@ -245,8 +245,9 @@ export function AuthModal({ onNavigate }) {
                     type="button"
                     className="btn btn-primary"
                     onClick={() => {
-                      updateState({ mode: 'user' });
-                      onNavigate?.('user', 'account');
+                      const nextMode = state.mode === 'admin' && isAdminUser ? 'admin' : 'user';
+                      updateState({ mode: nextMode });
+                      onNavigate?.(nextMode, 'account');
                       closeAuthModal();
                     }}
                   >
@@ -257,8 +258,9 @@ export function AuthModal({ onNavigate }) {
                     type="button"
                     className="btn btn-outline"
                     onClick={() => {
-                      updateState({ mode: 'user' });
-                      onNavigate?.('user', 'orders');
+                      const nextMode = state.mode === 'admin' && isAdminUser ? 'admin' : 'user';
+                      updateState({ mode: nextMode });
+                      onNavigate?.(nextMode, 'orders');
                       closeAuthModal();
                     }}
                   >
@@ -267,19 +269,18 @@ export function AuthModal({ onNavigate }) {
                   </button>
                 </div>
 
-                {isAdminUser && (
+                {isAdminUser && state.mode !== 'admin' && (
                   <button
                     type="button"
                     className="btn btn-accent btn-block"
                     onClick={() => {
-                      const nextMode = state.mode === 'admin' ? 'user' : 'admin';
-                      updateState({ mode: nextMode });
-                      onNavigate?.(nextMode, nextMode === 'admin' ? 'products' : 'home');
+                      updateState({ mode: 'admin' });
+                      onNavigate?.('admin', 'products');
                       closeAuthModal();
                     }}
                   >
                     <Settings size={16} />
-                    {state.mode === 'admin' ? t('customerStore') : t('adminPanel')}
+                    {t('adminPanel')}
                   </button>
                 )}
 

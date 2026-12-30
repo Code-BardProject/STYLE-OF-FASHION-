@@ -1,6 +1,0 @@
-<resources>
-    <string name="app_name">Стиль Моды Админ</string>
-    <string name="admin_orders_channel_id" translatable="false">stilmody_admin_new_orders_v2</string>
-    <string name="admin_orders_channel_name">Новые заказы (Админ)</string>
-    <string name="admin_orders_channel_desc">Звуковые и вибро-уведомления о новых заказах покупателей</string>
-</resources>

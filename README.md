@@ -1,22 +1,94 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# «Стиль Моды» — Описание и архитектура проекта (React.js Web + Backend + Firebase)
 
-# Run and deploy your AI Studio app
+Веб-часть платформы **«Стиль Моды»**, реализованная на **React.js + Vite** с общим дизайном (светлая/тёмная тема), локализацией **RU / HY / EN**, звуковыми уведомлениями (19 `.wav`), биометрической и PIN-блокировкой (**WebAuthn: Face ID / Touch ID / Windows Hello**), интеграцией с **Firebase** (`gen-lang-client-0810010808`) и платёжным сервером (**Idram**, **Ameriabank vPOS**, **FCM Push**).
 
-This contains everything you need to run your app locally.
+## Структура проекта
 
-View your app in AI Studio: https://ai.studio/apps/a25066f0-9b58-4161-8bb2-cd1a347363d2
+```text
+стиль-мод/
+├── index.html                  # Главная страница (лендинг / витрина React.js)
+├── package.json                # Зависимости React 18, Vite 6, Firebase, lucide-react
+├── vite.config.js              # Конфигурация сборки и proxy /api -> backend:8787
+├── .env.example                # Шаблон публичных параметров Firebase Web & URL бэкенда
+├── User/                       # Пользовательская часть (React.js)
+│   ├── Home.jsx                # Главная страница (hero-слайдер, поиск, рекомендации)
+│   ├── Menu.jsx                # Категории, подкатегории, фильтры, сортировка
+│   ├── Cart.jsx                # Корзина, промокод, оформление, Idram / Ameriabank / при получении
+│   ├── Orders.jsx              # История и статус заказов, повтор, отмена, чат по заказу
+│   ├── ProductDetail.jsx       # Детальная карточка товара и отзывы
+│   └── Account.jsx             # Личный кабинет:
+│                               #   личные данные, настройки и блокировка PIN/биометрией,
+│                               #   язык (RU/HY/EN), уведомления, адреса доставки (CRUD),
+│                               #   банковские карты (маскированные), избранное,
+│                               #   звук и вибрация (19 .wav), тема день/ночь,
+│                               #   контакты и чат поддержки, выход
+├── ADMIN/                      # Администраторская часть (React.js)
+│   ├── Products.jsx            # Главная => товары (CRUD, публикация, остатки, фото)
+│   ├── Sliders.jsx             # Управление баннерами / слайдером (CTA-действия)
+│   ├── Orders.jsx              # Все заказы пользователей, статусы и статус оплаты
+│   ├── Analytics.jsx           # KPI выручки, средний чек, разбивка по статусам/оплате
+│   └── Account.jsx             # Кабинет администратора:
+│                               #   личные данные, настройки и безопасность
+│                               #   (блокировка/разблокировка по PIN-коду, Face ID, отпечатку),
+│                               #   адреса магазинов/складов (CRUD),
+│                               #   карты для вывода средств (банки Армении),
+│                               #   промокоды, чаты клиентов, звук и вибрация,
+│                               #   тема день/ночь, связь с разработчиком, выход
+├── src/
+│   ├── main.jsx                # Точка входа React
+│   ├── App.jsx                 # Переключатель User/ADMIN, адаптивная навигация, Lock Gate
+│   ├── styles.css              # Скандинавская светлая и вечерняя тёмная темы
+│   └── shared/                 # assets.js, constants.js, i18n.js, sound.js, security.js,
+│                               # paymentApi.js, firebase.js, SecurityLockGate.jsx, store.js
+├── assets/
+│   ├── notificationss/         # 19 реальных .wav-звуков уведомлений + вибрация
+│   └── icon/                   # Логотип, баннеры шоурума и фото категорий/мебели
+├── apk/                        # Папка для сборок Android (.apk из модулей :app и :admin)
+├── desktop/                    # Папка для сборок Windows (.exe)
+├── ios/                        # Папка для сборок iOS (.ipa)
+├── backend/                    # Серверная часть (Node.js + Express)
+│   ├── .env.example            # Переменные окружения для Firebase Admin, Idram, Ameriabank
+│   ├── package.json
+│   ├── payments.js             # Idram (MD5 checksum) + Ameriabank vPOS 3.1 API
+│   └── server.js               # API: /api/health, /api/payments/*, /api/push/order-status
+├── firebase/                   # Копия конфигурации Firebase проекта
+│   ├── firebase-blueprint.json
+│   ├── firebase.json
+│   └── firestore.rules
+├── fonts/                      # Папка для локальных шрифтов (.woff2 / .ttf)
+└── README.md                   # Настоящая инструкция
+```
 
-## Run Locally
+## Запуск веб-части (React.js)
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+```bash
+cd стиль-мод
+cp .env.example .env      # При необходимости заполните VITE_FIREBASE_API_KEY и VITE_FIREBASE_APP_ID
+npm install
+npm run dev               # Откроется на http://localhost:5173
+```
 
+Сборка продакшн-версии:
+```bash
+npm run build             # Готовая сборка появится в стиль-мод/dist/
+npm run preview
+```
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+> **Примечание:** если `VITE_FIREBASE_API_KEY` в `.env` не заполнен, веб-приложение автоматически запускается в **локальном режиме** (данные сохраняются в `localStorage`) — работают все разделы `User/`, `ADMIN/`, корзина, заказы, промокоды, карты, PIN/биометрия, темы, языки и 19 звуков уведомлений. При заполнении `.env` включается живая синхронизация с Firebase Auth и Cloud Firestore.
+
+## Запуск серверной части (`backend/`)
+
+```bash
+cd стиль-мод/backend
+cp .env.example .env      # Укажите ключи Idram, Ameriabank vPOS и путь к Firebase Admin JSON
+npm install
+npm start                 # Сервер поднимется на http://localhost:8787
+```
+
+Доступные эндпоинты:
+- `GET /api/health` — статус сервера и готовность шлюзов Idram / Ameriabank / Firebase
+- `POST /api/payments/idram/create` — инициализация платежа Idram (требуется Firebase ID Token)
+- `POST /api/payments/idram/result` — webhook Idram с проверкой MD5-подписи (`EDP_CHECKSUM`)
+- `POST /api/payments/ameriabank/init` — инициализация Ameriabank vPOS 3.1 (требуется Firebase ID Token)
+- `GET /api/payments/ameriabank/callback` — проверка оплаты `GetPaymentDetails` и обновление заказа
+- `POST /api/push/order-status` — отправка FCM-уведомлений (только администраторам)

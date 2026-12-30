@@ -25,8 +25,10 @@ import {
   Share2,
   Send,
   Wallet,
+  Receipt,
 } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
+import { ReceiptModal } from '../src/shared/ReceiptModal.jsx';
 import {
   ARMENIAN_BANKS,
   PAYOUT_BRANDS,
@@ -57,7 +59,7 @@ const SECTIONS = [
   { id: 'feedback', labelKey: 'admSecFeedback', icon: MessageSquarePlus },
 ];
 
-export function AdminAccount() {
+export function AdminAccount({ initialSection = 'security' }) {
   const {
     state,
     firebaseUser,
@@ -84,8 +86,9 @@ export function AdminAccount() {
   } = useStore();
   const t = useT(state.lang);
 
-  const [section, setSection] = useState('security');
-  const [mobileInDetail, setMobileInDetail] = useState(false);
+  const [section, setSection] = useState(initialSection || 'security');
+  const [mobileInDetail, setMobileInDetail] = useState(initialSection && initialSection !== 'security');
+  const [activePayoutReceipt, setActivePayoutReceipt] = useState(null);
   const [pinInput, setPinInput] = useState('');
   const [backendStatus, setBackendStatus] = useState(null);
 
@@ -863,6 +866,7 @@ export function AdminAccount() {
                         setTransferring(false);
                         if (res.ok) {
                           setTransferForm((prev) => ({ ...prev, amountAmd: '', note: '' }));
+                          if (res.payout) setActivePayoutReceipt(res.payout);
                         }
                       }}
                     >
@@ -896,12 +900,30 @@ export function AdminAccount() {
                             <div className="hint-text" style={{ color: 'var(--danger)', fontSize: 11 }}>{po.errorMessage}</div>
                           )}
                         </div>
-                        <span className={`pill ${meta.cls}`}>{meta.label}</span>
+                        <div className="row-gap" style={{ gap: 8 }}>
+                          <span className={`pill ${meta.cls}`}>{meta.label}</span>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => setActivePayoutReceipt(po)}
+                          >
+                            <Receipt size={14} />
+                            <span>Чек</span>
+                          </button>
+                        </div>
                       </div>
                     );
                   })
                 )}
               </div>
+              {activePayoutReceipt && (
+                <ReceiptModal
+                  mode="payout"
+                  payout={activePayoutReceipt}
+                  lang={state.lang}
+                  onClose={() => setActivePayoutReceipt(null)}
+                />
+              )}
             </>
           )}
 

@@ -11,6 +11,44 @@ import downloadBg from './images/download_bg.jpg';
 const TRANSLATIONS = { ru, hy, en };
 const DEFAULT_LANG = 'ru';
 
+const INSTALLER_FILES = [
+  {
+    key: 'android_user',
+    platform: 'android',
+    href: `./apk/${encodeURIComponent('Стиль-Мода.apk')}`,
+    displayPath: 'стиль-мод/apk/Стиль-Мода.apk',
+    downloadName: 'Стиль-Мода.apk',
+  },
+  {
+    key: 'android_admin',
+    platform: 'android',
+    href: `./apk/${encodeURIComponent('ADMIN-стиль-мода.apk')}`,
+    displayPath: 'стиль-мод/apk/ADMIN-стиль-мода.apk',
+    downloadName: 'ADMIN-стиль-мода.apk',
+  },
+  {
+    key: 'ios_user',
+    platform: 'ios',
+    href: `./iOS/${encodeURIComponent('стиль-мода.IPA')}`,
+    displayPath: 'стиль-мод/iOS/стиль-мода.IPA',
+    downloadName: 'стиль-мода.IPA',
+  },
+  {
+    key: 'ios_admin',
+    platform: 'ios',
+    href: `./iOS/${encodeURIComponent('ADMIN-стиль-мод.IPA')}`,
+    displayPath: 'стиль-мод/iOS/ADMIN-стиль-мод.IPA',
+    downloadName: 'ADMIN-стиль-мод.IPA',
+  },
+];
+
+function formatFileSize(bytes) {
+  const num = Number(bytes || 0);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  if (num < 1024 * 1024) return `${Math.max(1, Math.round(num / 1024))} KB`;
+  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function Typewriter({ text = '', speed = 36, delay = 0 }) {
   const [output, setOutput] = useState('');
 
@@ -99,16 +137,16 @@ function HeroSlider({ t }) {
         key: 'android-1',
         href: '#Android',
         platform: 'android',
-        title: 'Google Play',
+        title: 'Android APK',
         titleClass: 'gp-title',
         badge: t('badge_android'),
         badgeClass: 'badge-android',
       },
       {
         key: 'ios',
-        href: '#AppStore',
+        href: '#iOS',
         platform: 'ios',
-        title: 'App Store',
+        title: 'iOS IPA',
         titleClass: 'store-title',
         badge: t('badge_ios'),
         badgeClass: 'badge-ios',
@@ -117,7 +155,7 @@ function HeroSlider({ t }) {
         key: 'desktop',
         href: '#desktop',
         platform: 'desktop',
-        title: 'Windows',
+        title: 'Web / Desktop',
         titleClass: 'win-title',
         badge: t('badge_desktop'),
         badgeClass: 'badge-desktop',
@@ -126,7 +164,7 @@ function HeroSlider({ t }) {
         key: 'android-loop',
         href: '#Android',
         platform: 'android',
-        title: 'Google Play',
+        title: 'Android APK',
         titleClass: 'gp-title',
         badge: t('badge_android'),
         badgeClass: 'badge-android',
@@ -173,64 +211,259 @@ function HeroSlider({ t }) {
   );
 }
 
+function useInstallerAvailability() {
+  const [availability, setAvailability] = useState({});
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function probeViaHead() {
+      const entries = await Promise.all(
+        INSTALLER_FILES.map(async (item) => {
+          try {
+            const res = await fetch(item.href, { method: 'HEAD' });
+            const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+            // Reject SPA HTML fallback responses
+            const isHtmlFallback = contentType.includes('text/html');
+            const sizeBytes = Number(res.headers.get('content-length') || 0);
+            if (res.ok && !isHtmlFallback) {
+              return [item.key, { exists: true, confirmedMissing: false, sizeBytes }];
+            }
+            if (res.status === 404 || res.status === 410 || isHtmlFallback) {
+              return [item.key, { exists: false, confirmedMissing: true, sizeBytes: 0 }];
+            }
+            // Servers that return 405/403 on HEAD may still serve GET downloads cleanly.
+            return [item.key, { exists: false, confirmedMissing: false, sizeBytes: 0 }];
+          } catch {
+            return [item.key, { exists: false, confirmedMissing: false, sizeBytes: 0 }];
+          }
+        })
+      );
+      if (!cancelled) {
+        setAvailability(Object.fromEntries(entries));
+      }
+    }
+
+    async function load() {
+      for (const apiUrl of ['./api/downloads', '/api/downloads']) {
+        try {
+          const res = await fetch(apiUrl);
+          const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || !contentType.includes('application/json')) {
+            continue;
+          }
+          const data = await res.json();
+          if (data?.ok && Array.isArray(data.items) && !cancelled) {
+            const map = {};
+            for (const item of data.items) {
+              const exists = Boolean(item.exists);
+              map[item.key] = {
+                exists,
+                confirmedMissing: !exists,
+                sizeBytes: Number(item.sizeBytes || 0),
+              };
+            }
+            setAvailability(map);
+            return;
+          }
+        } catch {
+          // Try next endpoint or fall back to static HEAD probing.
+        }
+      }
+      await probeViaHead();
+    }
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return availability;
+}
+
+function InstallerCard({ card, status, t, onNavigate }) {
+  const isChecking = card.checkKey && !status;
+  const isReady = Boolean(status?.exists);
+  const canAttemptDownload =
+    isReady || (card.platform === 'android' && !isChecking && !status?.confirmedMissing);
+  const sizeLabel = isReady ? formatFileSize(status?.sizeBytes) : '';
+  const statusText = card.isWebOnly
+    ? ''
+    : isChecking
+    ? t('status_checking')
+    : isReady
+    ? `${t('status_ready')}${sizeLabel ? ` · ${sizeLabel}` : ''}`
+    : canAttemptDownload
+    ? t('meta_android')
+    : card.platform === 'ios'
+    ? t('status_missing_ios')
+    : t('status_missing_apk');
+
+  return (
+    <article id={card.id} className="download-box reveal is-visible">
+      <div className="download-box-head">
+        <span className={card.badgeClass}>
+          <span className="card-logo">
+            {card.icon === 'logo' ? (
+              <img src={APP_IMAGES.logo} alt="" className="card-logo" />
+            ) : (
+              <SlideIcon platform={card.icon} />
+            )}
+          </span>
+          <span>{card.badge}</span>
+        </span>
+
+        <div className="card-title">
+          <span className="card-logo">
+            {card.icon === 'logo' ? (
+              <img src={APP_IMAGES.logo} alt="" className="card-logo" />
+            ) : (
+              <SlideIcon platform={card.icon} />
+            )}
+          </span>
+          <h3>{card.title}</h3>
+        </div>
+      </div>
+
+      <p>{card.desc}</p>
+
+      {card.displayPath && (
+        <div
+          className="download-meta"
+          style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12 }}
+        >
+          {card.displayPath}
+        </div>
+      )}
+
+      <div className="download-meta">
+        {card.meta}
+        {statusText ? ` · ${statusText}` : ''}
+      </div>
+
+      {card.isWebOnly ? (
+        <button
+          type="button"
+          className="btn btn-outline btn-block download-btn"
+          onClick={() => onNavigate?.('home')}
+        >
+          {card.btnLabel}
+        </button>
+      ) : canAttemptDownload ? (
+        <a
+          href={card.href}
+          download={card.downloadName}
+          className={`btn ${card.primary ? 'btn-primary' : 'btn-outline'} btn-block download-btn`}
+        >
+          {card.btnLabel}
+        </a>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-outline btn-block download-btn"
+          onClick={() => onNavigate?.('home')}
+        >
+          {t('btn_ios_web')}
+        </button>
+      )}
+    </article>
+  );
+}
+
 function DownloadSection({ t, onNavigate }) {
-  const cards = useMemo(
+  const availability = useInstallerAvailability();
+
+  const androidCards = useMemo(
     () => [
       {
-        id: 'Android',
+        id: 'AndroidUser',
+        checkKey: 'android_user',
+        platform: 'android',
         badge: t('badge_android'),
         badgeClass: 'pill-badge ok',
         icon: 'android',
         title: t('card_android_user_title'),
         desc: t('card_android_user_desc'),
         meta: t('meta_android'),
+        displayPath: 'стиль-мод/apk/Стиль-Мода.apk',
         btnLabel: t('btn_apk'),
-        href: './apk/стиль-мода.apk',
-        downloadName: 'стиль-мода.apk',
-        isApk: true,
+        href: `./apk/${encodeURIComponent('Стиль-Мода.apk')}`,
+        downloadName: 'Стиль-Мода.apk',
         primary: true,
       },
       {
         id: 'AndroidAdmin',
-        badge: 'ADMIN · APK',
+        checkKey: 'android_admin',
+        platform: 'android',
+        badge: t('badge_android_admin'),
         badgeClass: 'pill-badge sale',
         icon: 'logo',
         title: t('card_android_admin_title'),
         desc: t('card_android_admin_desc'),
         meta: t('meta_android'),
+        displayPath: 'стиль-мод/apk/ADMIN-стиль-мода.apk',
         btnLabel: t('btn_apk_admin'),
-        href: './apk/ADMIN-стиль-мода.apk',
+        href: `./apk/${encodeURIComponent('ADMIN-стиль-мода.apk')}`,
         downloadName: 'ADMIN-стиль-мода.apk',
-        isApk: true,
+        primary: true,
+      },
+    ],
+    [t]
+  );
+
+  const iosCards = useMemo(
+    () => [
+      {
+        id: 'iOSUser',
+        checkKey: 'ios_user',
+        platform: 'ios',
+        badge: t('badge_ios'),
+        badgeClass: 'pill-badge ok',
+        icon: 'ios',
+        title: t('card_ios_user_title'),
+        desc: t('card_ios_user_desc'),
+        meta: t('meta_ios'),
+        displayPath: 'стиль-мод/iOS/стиль-мода.IPA',
+        btnLabel: t('btn_ipa'),
+        href: `./iOS/${encodeURIComponent('стиль-мода.IPA')}`,
+        downloadName: 'стиль-мода.IPA',
         primary: true,
       },
       {
-        id: 'AppStore',
-        badge: t('badge_ios'),
-        badgeClass: 'pill-badge',
-        icon: 'ios',
-        title: t('card_ios_title'),
-        desc: t('card_ios_desc'),
+        id: 'iOSAdmin',
+        checkKey: 'ios_admin',
+        platform: 'ios',
+        badge: t('badge_ios_admin'),
+        badgeClass: 'pill-badge sale',
+        icon: 'logo',
+        title: t('card_ios_admin_title'),
+        desc: t('card_ios_admin_desc'),
         meta: t('meta_ios'),
-        btnLabel: t('btn_ios'),
-        isWebAction: true,
-        primary: false,
-      },
-      {
-        id: 'desktop',
-        badge: t('badge_desktop'),
-        badgeClass: 'pill-badge ok',
-        icon: 'desktop',
-        title: t('card_desktop_title'),
-        desc: t('card_desktop_desc'),
-        meta: t('meta_desktop'),
-        btnLabel: t('btn_desktop'),
-        href: './apk/стиль-мода.apk',
-        downloadName: 'стиль-мода.apk',
-        isApk: true,
-        primary: false,
+        displayPath: 'стиль-мод/iOS/ADMIN-стиль-мод.IPA',
+        btnLabel: t('btn_ipa_admin'),
+        href: `./iOS/${encodeURIComponent('ADMIN-стиль-мод.IPA')}`,
+        downloadName: 'ADMIN-стиль-мод.IPA',
+        primary: true,
       },
     ],
+    [t]
+  );
+
+  const desktopCard = useMemo(
+    () => ({
+      id: 'desktop',
+      platform: 'desktop',
+      badge: t('badge_desktop'),
+      badgeClass: 'pill-badge',
+      icon: 'desktop',
+      title: t('card_desktop_title'),
+      desc: t('card_desktop_desc'),
+      meta: t('meta_desktop'),
+      btnLabel: t('btn_desktop'),
+      isWebOnly: true,
+      primary: false,
+    }),
     [t]
   );
 
@@ -241,55 +474,83 @@ function DownloadSection({ t, onNavigate }) {
         <p>{t('section_subtitle')}</p>
       </div>
 
-      <div className="downloads-article">
-        {cards.map((card) => (
-          <article key={card.id} id={card.id} className="download-box reveal">
-            <div className="download-box-head">
-              <span className={card.badgeClass}>
-                <span className="card-logo">
-                  {card.icon === 'logo' ? (
-                    <img src={APP_IMAGES.logo} alt="" className="card-logo" />
-                  ) : (
-                    <SlideIcon platform={card.icon} />
-                  )}
-                </span>
-                <span>{card.badge}</span>
-              </span>
+      <div id="Android" style={{ marginBottom: 28 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>{t('group_android_title')}</h3>
+          <span className="download-meta" style={{ margin: 0 }}>
+            {t('group_android_sub')}
+          </span>
+        </div>
+        <div className="downloads-article">
+          {androidCards.map((card) => (
+            <InstallerCard
+              key={card.id}
+              card={card}
+              status={availability[card.checkKey]}
+              t={t}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
+      </div>
 
-              <div className="card-title">
-                <span className="card-logo">
-                  {card.icon === 'logo' ? (
-                    <img src={APP_IMAGES.logo} alt="" className="card-logo" />
-                  ) : (
-                    <SlideIcon platform={card.icon} />
-                  )}
-                </span>
-                <h3>{card.title}</h3>
-              </div>
-            </div>
+      <div id="iOS" style={{ marginBottom: 28 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>{t('group_ios_title')}</h3>
+          <span className="download-meta" style={{ margin: 0 }}>
+            {t('group_ios_sub')}
+          </span>
+        </div>
+        <div className="downloads-article">
+          {iosCards.map((card) => (
+            <InstallerCard
+              key={card.id}
+              card={card}
+              status={availability[card.checkKey]}
+              t={t}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
+      </div>
 
-            <p>{card.desc}</p>
-            <div className="download-meta">{card.meta}</div>
-
-            {card.isWebAction ? (
-              <button
-                type="button"
-                className="btn btn-outline btn-block download-btn"
-                onClick={() => onNavigate?.('home')}
-              >
-                {card.btnLabel}
-              </button>
-            ) : (
-              <a
-                href={card.href}
-                download={card.downloadName || (card.isApk ? true : undefined)}
-                className={`btn ${card.primary ? 'btn-primary' : 'btn-outline'} btn-block download-btn`}
-              >
-                {card.btnLabel}
-              </a>
-            )}
-          </article>
-        ))}
+      <div id="WebDesktop">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>{t('group_web_title')}</h3>
+          <span className="download-meta" style={{ margin: 0 }}>
+            {t('group_web_sub')}
+          </span>
+        </div>
+        <div className="downloads-article">
+          <InstallerCard card={desktopCard} status={null} t={t} onNavigate={onNavigate} />
+        </div>
       </div>
     </section>
   );
@@ -312,13 +573,11 @@ function Footer({ t, locale, storeSettings, onNavigate }) {
   const email = String(storeSettings?.supportEmail || '').trim();
   const phoneHref = buildPhoneHref(phone);
   const emailHref = buildEmailHref(email);
-  const socialLinks = SOCIAL_PLATFORMS
-    .map((platform) => {
-      const rawVal = String(storeSettings?.[platform.key] || '').trim();
-      const href = rawVal ? platform.buildHref(rawVal) : '';
-      return href ? { ...platform, rawVal, href } : null;
-    })
-    .filter(Boolean);
+  const socialLinks = SOCIAL_PLATFORMS.map((platform) => {
+    const rawVal = String(storeSettings?.[platform.key] || '').trim();
+    const href = rawVal ? platform.buildHref(rawVal) : '';
+    return href ? { ...platform, rawVal, href } : null;
+  }).filter(Boolean);
 
   return (
     <footer className="site-footer reveal">

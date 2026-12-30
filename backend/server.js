@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -44,21 +45,70 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-app.use(
-  '/apk',
-  express.static(path.resolve(__dirname, '../apk'), {
+const APK_ROOT = path.resolve(__dirname, '../apk');
+const IOS_ROOT = path.resolve(__dirname, '../iOS');
+const INSTALLER_CATALOG = [
+  { key: 'android_user', platform: 'android', role: 'user', rootDir: APK_ROOT, relPath: 'Стиль-Мода.apk', asciiName: 'Stil-Mody.apk', href: `./apk/${encodeURIComponent('Стиль-Мода.apk')}`, filename: 'Стиль-Мода.apk' },
+  { key: 'android_admin', platform: 'android', role: 'admin', rootDir: APK_ROOT, relPath: 'ADMIN-стиль-мода.apk', asciiName: 'ADMIN-Stil-Mody.apk', href: `./apk/${encodeURIComponent('ADMIN-стиль-мода.apk')}`, filename: 'ADMIN-стиль-мода.apk' },
+  { key: 'ios_user', platform: 'ios', role: 'user', rootDir: IOS_ROOT, relPath: 'стиль-мода.IPA', asciiName: 'Stil-Mody.ipa', href: `./iOS/${encodeURIComponent('стиль-мода.IPA')}`, filename: 'стиль-мода.IPA' },
+  { key: 'ios_admin', platform: 'ios', role: 'admin', rootDir: IOS_ROOT, relPath: 'ADMIN-стиль-мод.IPA', asciiName: 'ADMIN-Stil-Mody.ipa', href: `./iOS/${encodeURIComponent('ADMIN-стиль-мод.IPA')}`, filename: 'ADMIN-стиль-мод.IPA' },
+];
+
+const ASCII_FILENAME_BY_BASENAME = Object.fromEntries(
+  INSTALLER_CATALOG.map((item) => [item.relPath, item.asciiName])
+);
+
+function createInstallerStatic(rootDir, ext, contentType) {
+  return express.static(rootDir, {
+    dotfiles: 'deny',
+    index: false,
     setHeaders(res, filePath) {
-      if (filePath.toLowerCase().endsWith('.apk')) {
+      if (filePath.toLowerCase().endsWith(ext)) {
         const filename = path.basename(filePath);
-        res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+        const asciiFallback = ASCII_FILENAME_BY_BASENAME[filename] || `stilmody${ext}`;
+        res.setHeader('Content-Type', contentType);
         res.setHeader(
           'Content-Disposition',
-          `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+          `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`
         );
+        res.setHeader('X-Content-Type-Options', 'nosniff');
       }
     },
-  })
-);
+  });
+}
+
+app.use('/apk', createInstallerStatic(APK_ROOT, '.apk', 'application/vnd.android.package-archive'));
+app.use('/iOS', createInstallerStatic(IOS_ROOT, '.ipa', 'application/octet-stream'));
+
+app.get('/api/downloads', (_req, res) => {
+  const items = INSTALLER_CATALOG.map((item) => {
+    const fullPath = path.resolve(item.rootDir, item.relPath);
+    let exists = false;
+    let sizeBytes = 0;
+    try {
+      if (fullPath.startsWith(item.rootDir + path.sep)) {
+        const stat = fs.statSync(fullPath);
+        if (stat.isFile() && stat.size > 0) {
+          exists = true;
+          sizeBytes = stat.size;
+        }
+      }
+    } catch {
+      exists = false;
+      sizeBytes = 0;
+    }
+    return {
+      key: item.key,
+      platform: item.platform,
+      role: item.role,
+      filename: item.filename,
+      href: item.href,
+      exists,
+      sizeBytes,
+    };
+  });
+  res.json({ ok: true, items });
+});
 
 let firebaseReady = false;
 let firestore = null;

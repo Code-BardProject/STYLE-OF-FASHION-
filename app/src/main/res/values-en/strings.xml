@@ -1,5 +1,0 @@
-<resources>
-    <string name="app_name">Stil Mody</string>
-    <string name="fcm_orders_channel_name">Stil Mody Order Updates</string>
-    <string name="fcm_orders_channel_desc">Instant push notifications when an administrator updates your order status</string>
-</resources>

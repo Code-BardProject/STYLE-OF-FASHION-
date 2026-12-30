@@ -1,5 +1,0 @@
-<resources>
-    <string name="app_name">Stil Mody Admin</string>
-    <string name="admin_orders_channel_name">New Orders (Admin)</string>
-    <string name="admin_orders_channel_desc">Sound and vibration alerts for new customer orders</string>
-</resources>

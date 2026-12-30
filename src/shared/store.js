@@ -190,6 +190,19 @@ function loadPrefs() {
   }
 }
 
+const ADMIN_SEEN_ORDERS_KEY = 'stilmody_admin_seen_orders_v1';
+
+function loadAdminSeenOrders() {
+  try {
+    const raw = localStorage.getItem(ADMIN_SEEN_ORDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string').slice(0, 500) : [];
+  } catch {
+    return [];
+  }
+}
+
 const StoreContext = createContext(null);
 
 export function StoreProvider({ children }) {
@@ -206,7 +219,20 @@ export function StoreProvider({ children }) {
   const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState('');
   const [activeChatMessages, setActiveChatMessages] = useState({});
   const [productReviewsMap, setProductReviewsMap] = useState({});
+  const [adminSeenOrderIds, setAdminSeenOrderIds] = useState(() => loadAdminSeenOrders());
   const lastAuthUidRef = useRef(null);
+  const ordersInitRef = useRef(false);
+  const knownOrderIdsRef = useRef(new Set());
+  const chatsInitRef = useRef(false);
+  const knownChatAlertsRef = useRef(new Map());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADMIN_SEEN_ORDERS_KEY, JSON.stringify(adminSeenOrderIds.slice(0, 500)));
+    } catch {
+      // ignore quota
+    }
+  }, [adminSeenOrderIds]);
 
   // Persist ONLY client UI preferences (never mock/fake store data)
   useEffect(() => {
@@ -258,7 +284,7 @@ export function StoreProvider({ children }) {
     }, 4200);
   }, []);
 
-  const pushNotification = useCallback((title, body, target = 'user') => {
+  const pushNotification = useCallback((title, body, target = 'user', meta = null) => {
     setState((prev) => {
       const prefs = target === 'admin' ? prev.adminSoundPrefs : prev.soundPrefs;
       if (prefs?.enabled) {
@@ -274,6 +300,8 @@ export function StoreProvider({ children }) {
             time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
             read: false,
             target,
+            kind: meta?.kind || '',
+            refId: meta?.refId || '',
           },
           ...prev.notifications,
         ].slice(0, 60),
@@ -477,6 +505,10 @@ export function StoreProvider({ children }) {
     const uid = firebaseUser.uid;
     setDataLoading(true);
     setCatalogRequiresAuth(false);
+    ordersInitRef.current = false;
+    knownOrderIdsRef.current = new Set();
+    chatsInitRef.current = false;
+    knownChatAlertsRef.current = new Map();
     const unsubs = [];
     const onErr = (label) => (err) => {
       console.error(`Firestore [${label}] error:`, err?.code, err?.message);
@@ -534,6 +566,25 @@ export function StoreProvider({ children }) {
           const list = snap.docs
             .map((d) => normalizeOrderDoc(d.id, d.data()))
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+          if (isAdminUser) {
+            if (!ordersInitRef.current) {
+              ordersInitRef.current = true;
+              knownOrderIdsRef.current = new Set(list.map((o) => o.id));
+            } else {
+              list.forEach((order) => {
+                if (!knownOrderIdsRef.current.has(order.id)) {
+                  knownOrderIdsRef.current.add(order.id);
+                  pushNotification(
+                    `Новый заказ ${order.orderNumber || ''}`.trim(),
+                    `${order.recipientName || 'Покупатель'} · ${Number(order.totalRub || 0).toLocaleString('ru-RU')} ֏`,
+                    'admin',
+                    { kind: 'order', refId: order.id }
+                  );
+                }
+              });
+            }
+          }
           setState((p) => ({ ...p, orders: list }));
         },
         onErr('orders')
@@ -677,6 +728,31 @@ export function StoreProvider({ children }) {
               createdAt: tsToIso(d.data().createdAt),
             }))
             .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+          if (isAdminUser) {
+            if (!chatsInitRef.current) {
+              chatsInitRef.current = true;
+              const nextMap = new Map();
+              list.forEach((c) => nextMap.set(c.id, `${c.updatedAt || ''}|${c.lastMessage || ''}|${Boolean(c.unreadForAdmin)}`));
+              knownChatAlertsRef.current = nextMap;
+            } else {
+              list.forEach((chat) => {
+                const sig = `${chat.updatedAt || ''}|${chat.lastMessage || ''}|${Boolean(chat.unreadForAdmin)}`;
+                const prevSig = knownChatAlertsRef.current.get(chat.id);
+                if (sig !== prevSig) {
+                  knownChatAlertsRef.current.set(chat.id, sig);
+                  if (chat.unreadForAdmin) {
+                    pushNotification(
+                      `Сообщение от ${chat.userName || 'клиента'}`,
+                      String(chat.lastMessage || chat.subject || 'Новое обращение').slice(0, 120),
+                      'admin',
+                      { kind: 'chat', refId: chat.id }
+                    );
+                  }
+                }
+              });
+            }
+          }
           setState((p) => ({ ...p, supportChats: list }));
         },
         onErr('support_chats')
@@ -1239,6 +1315,18 @@ export function StoreProvider({ children }) {
     [requireAuth, showToast]
   );
 
+  const markAdminOrderSeen = useCallback((orderId) => {
+    if (!orderId) return;
+    setAdminSeenOrderIds((prev) => (prev.includes(orderId) ? prev : [orderId, ...prev].slice(0, 500)));
+  }, []);
+
+  const markAllAdminOrdersSeen = useCallback(() => {
+    setAdminSeenOrderIds((prev) => {
+      const merged = new Set([...prev, ...state.orders.map((o) => o.id)]);
+      return Array.from(merged).slice(0, 500);
+    });
+  }, [state.orders]);
+
   const adminUpdateOrder = useCallback(
     async (orderId, nextStatus, nextPaymentStatus) => {
       if (!isAdminUser || !firestoreDb) {
@@ -1254,6 +1342,7 @@ export function StoreProvider({ children }) {
           paymentStatus,
           updatedAt: serverTimestamp(),
         });
+        markAdminOrderSeen(orderId);
         if (target) {
           dispatchOrderPush({
             orderId,
@@ -1270,7 +1359,27 @@ export function StoreProvider({ children }) {
         showToast(formatFirebaseError(err), 'error');
       }
     },
-    [isAdminUser, showToast, state.backendUrl, state.orders]
+    [isAdminUser, markAdminOrderSeen, showToast, state.backendUrl, state.orders]
+  );
+
+  const adminDeleteOrder = useCallback(
+    async (orderId) => {
+      if (!isAdminUser || !firestoreDb) {
+        showToast('Недостаточно прав администратора', 'error');
+        return false;
+      }
+      try {
+        await deleteDoc(doc(firestoreDb, 'orders', orderId));
+        setAdminSeenOrderIds((prev) => prev.filter((id) => id !== orderId));
+        knownOrderIdsRef.current.delete(orderId);
+        showToast('Заказ удалён', 'info');
+        return true;
+      } catch (err) {
+        showToast(formatFirebaseError(err), 'error');
+        return false;
+      }
+    },
+    [isAdminUser, showToast]
   );
 
   // Admin Products CRUD (100% Firestore — instantly visible on Android!)
@@ -1648,11 +1757,27 @@ export function StoreProvider({ children }) {
             ? 'warning'
             : 'error';
       showToast(apiRes.message, tone);
+      const payoutRecord = {
+        id: payoutId,
+        cardId: safeFirestoreId(card.id, 'card'),
+        bankName: cleanBank.length >= 2 ? cleanBank : 'Bank',
+        brand: safeBrand,
+        last4: cleanLast4,
+        holderName: cleanHolder.length >= 2 ? cleanHolder : 'ADMIN',
+        amountAmd: cleanAmount,
+        currency: 'AMD',
+        status: apiRes.status || 'PENDING_BANK_API',
+        note: cleanNote,
+        externalRef: apiRes.externalRef || '',
+        errorMessage: apiRes.status === 'FAILED' ? apiRes.message : '',
+        createdAt: new Date().toISOString(),
+      };
       return {
         ok: apiRes.status !== 'FAILED',
         payoutId,
         status: apiRes.status,
         message: apiRes.message,
+        payout: payoutRecord,
       };
     },
     [
@@ -1891,6 +2016,10 @@ export function StoreProvider({ children }) {
       createOrder,
       cancelOrder,
       adminUpdateOrder,
+      adminDeleteOrder,
+      adminSeenOrderIds,
+      markAdminOrderSeen,
+      markAllAdminOrdersSeen,
       saveProduct,
       deleteProduct,
       saveSlider,
@@ -1925,6 +2054,7 @@ export function StoreProvider({ children }) {
       closeAuthModal,
       activeChatMessages,
       productReviewsMap,
+      adminSeenOrderIds,
       userLocked,
       adminLocked,
       pendingCheckoutUrl,
@@ -1952,6 +2082,9 @@ export function StoreProvider({ children }) {
       createOrder,
       cancelOrder,
       adminUpdateOrder,
+      adminDeleteOrder,
+      markAdminOrderSeen,
+      markAllAdminOrdersSeen,
       saveProduct,
       deleteProduct,
       saveSlider,

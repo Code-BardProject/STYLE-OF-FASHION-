@@ -6,21 +6,23 @@ import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function copyInstallerFiles(srcDir, destDir, ext) {
+  if (!fs.existsSync(srcDir)) return;
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(ext)) {
+      fs.mkdirSync(destDir, { recursive: true });
+      fs.copyFileSync(path.join(srcDir, entry.name), path.join(destDir, entry.name));
+    }
+  }
+}
+
 function copyApkAssetsPlugin() {
   return {
-    name: 'copy-apk-assets',
+    name: 'copy-installer-assets',
     closeBundle() {
-      const srcDir = path.resolve(__dirname, 'apk');
-      if (!fs.existsSync(srcDir)) return;
-      const apkFiles = fs
-        .readdirSync(srcDir)
-        .filter((file) => file.toLowerCase().endsWith('.apk'));
-      if (apkFiles.length === 0) return;
-      const destDir = path.resolve(__dirname, 'dist/apk');
-      fs.mkdirSync(destDir, { recursive: true });
-      for (const file of apkFiles) {
-        fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
-      }
+      copyInstallerFiles(path.resolve(__dirname, 'apk'), path.resolve(__dirname, 'dist/apk'), '.apk');
+      copyInstallerFiles(path.resolve(__dirname, 'iOS'), path.resolve(__dirname, 'dist/iOS'), '.ipa');
     },
   };
 }

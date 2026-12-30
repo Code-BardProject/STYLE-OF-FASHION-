@@ -12,6 +12,8 @@ import {
   MessageCircle,
   Minus,
   Plus,
+  ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useStore } from '../src/shared/store.js';
 import { getProductImage } from '../src/shared/assets.js';
@@ -107,6 +109,11 @@ export function ProductDetailModal({ product, onClose, onAskQuestion }) {
     Number(product.oldPriceRub) > Number(product.priceRub) && Number(product.oldPriceRub) > 0
       ? Math.round((1 - Number(product.priceRub) / Number(product.oldPriceRub)) * 100)
       : 0;
+  const savingsAmd =
+    Number(product.oldPriceRub) > Number(product.priceRub)
+      ? Math.max(0, Number(product.oldPriceRub) - Number(product.priceRub))
+      : 0;
+  const activeGalleryIdx = Math.max(0, gallery.findIndex((g) => g.url === displayedPhoto));
 
   const handleSelectVariant = (idx) => {
     setSelectedVariantIdx(idx);
@@ -202,10 +209,16 @@ export function ProductDetailModal({ product, onClose, onAskQuestion }) {
           <div className="pfs-grid">
             {/* Left Gallery Column */}
             <div className="pfs-gallery">
-              <div className="pfs-hero-frame">
+              <div className="pfs-hero-frame pfs-hero-elevated">
                 <img src={displayedPhoto} alt={product.title} className="pfs-hero-img" />
+                <div className="pfs-hero-scrim" />
                 {product.badge && <span className="pfs-badge">{product.badge}</span>}
                 {discountPct > 0 && <span className="pfs-discount-badge">−{discountPct}%</span>}
+                {gallery.length > 1 && (
+                  <span className="pfs-gallery-counter">
+                    {activeGalleryIdx + 1} / {gallery.length}
+                  </span>
+                )}
               </div>
 
               {gallery.length > 1 && (
@@ -253,14 +266,22 @@ export function ProductDetailModal({ product, onClose, onAskQuestion }) {
                 {product.subtitle && <p className="pfs-subtitle">{product.subtitle}</p>}
               </div>
 
-              <div className="pfs-price-block">
-                <div className="row-gap" style={{ alignItems: 'baseline' }}>
-                  <span className="pfs-price-now">{formatAmd(product.priceRub)}</span>
-                  {Number(product.oldPriceRub) > Number(product.priceRub) && (
-                    <span className="pfs-price-old">{formatAmd(product.oldPriceRub)}</span>
+              <div className="pfs-price-block pfs-price-elevated">
+                <div className="row-between" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
+                  <div className="row-gap" style={{ alignItems: 'baseline', gap: 10 }}>
+                    <span className="pfs-price-now">{formatAmd(product.priceRub)}</span>
+                    {Number(product.oldPriceRub) > Number(product.priceRub) && (
+                      <span className="pfs-price-old">{formatAmd(product.oldPriceRub)}</span>
+                    )}
+                  </div>
+                  {savingsAmd > 0 && (
+                    <span className="pfs-savings-chip">
+                      <Sparkles size={13} />
+                      −{formatAmd(savingsAmd)}
+                    </span>
                   )}
                 </div>
-                <div className="row-gap">
+                <div className="row-gap" style={{ flexWrap: 'wrap' }}>
                   <span className={`pill ${Number(product.stockCount ?? 0) > 0 ? 'pill-success' : 'pill-warning'}`}>
                     <PackageCheck size={13} />
                     {Number(product.stockCount ?? 0) > 0
@@ -276,10 +297,10 @@ export function ProductDetailModal({ product, onClose, onAskQuestion }) {
 
               {/* Color Variants Selector */}
               {colorVariants.length > 0 && (
-                <div className="pfs-section">
+                <div className="pfs-section pfs-variants-card">
                   <div className="row-between">
                     <strong style={{ fontSize: 14 }}>{t('pdColorTitle')}</strong>
-                    <span className="hint-text" style={{ fontSize: 13 }}>
+                    <span className="hint-text" style={{ fontSize: 13, fontWeight: 600 }}>
                       {activeVariant?.name}
                     </span>
                   </div>
@@ -296,7 +317,9 @@ export function ProductDetailModal({ product, onClose, onAskQuestion }) {
                           <span
                             className="pfs-swatch-circle"
                             style={{ background: variant.colorHex || '#EAE4D8' }}
-                          />
+                          >
+                            {active && <Check size={11} className="pfs-swatch-check" />}
+                          </span>
                           <span>{variant.name}</span>
                         </button>
                       );
@@ -392,12 +415,21 @@ export function ProductDetailModal({ product, onClose, onAskQuestion }) {
                 </div>
               </div>
 
-              {/* Delivery Note */}
-              <div className="card-muted row-gap" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                <Truck size={18} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
-                <div>
-                  <strong style={{ fontSize: 13 }}>{t('authDeliveryTitle')}</strong>
-                  <p className="hint-text">{t('authDeliveryText')}</p>
+              {/* Delivery & Guarantee Highlights */}
+              <div className="pfs-trust-grid">
+                <div className="card-muted row-gap" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                  <Truck size={18} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <strong style={{ fontSize: 13 }}>{t('authDeliveryTitle')}</strong>
+                    <p className="hint-text">{t('authDeliveryText')}</p>
+                  </div>
+                </div>
+                <div className="card-muted row-gap" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                  <ShieldCheck size={18} style={{ color: 'var(--sage)', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <strong style={{ fontSize: 13 }}>Гарантия качества</strong>
+                    <p className="hint-text">Электронный чек при онлайн-оплате и при получении</p>
+                  </div>
                 </div>
               </div>
             </div>

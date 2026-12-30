@@ -15,6 +15,9 @@ import {
   Globe,
   ChevronDown,
   Download,
+  Bell,
+  MessageCircle,
+  CheckCheck,
 } from 'lucide-react';
 import { useStore } from './shared/store.js';
 import { APP_IMAGES } from './shared/assets.js';
@@ -49,6 +52,9 @@ export default function App() {
     setUserLocked,
     setAdminLocked,
     updateState,
+    adminSeenOrderIds,
+    markNotificationsRead,
+    markAdminOrderSeen,
   } = useStore();
   const t = useT(state.lang);
 
@@ -57,10 +63,22 @@ export default function App() {
   const [activeProduct, setActiveProduct] = useState(null);
   const [chatContext, setChatContext] = useState(null);
   const [accountInitialSection, setAccountInitialSection] = useState('profile');
+  const [adminAccountInitialSection, setAdminAccountInitialSection] = useState('security');
+  const [adminNotifOpen, setAdminNotifOpen] = useState(false);
   const [adminPortalOpen, setAdminPortalOpen] = useState(false);
 
   const cartCount = state.cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
   const isAdmin = isAdminUser && state.mode === 'admin';
+
+  const unseenActiveOrdersCount = state.orders.filter(
+    (o) =>
+      o.status !== 'DELIVERED' &&
+      o.status !== 'CANCELLED' &&
+      !(adminSeenOrderIds || []).includes(o.id)
+  ).length;
+  const adminUnreadNotifs = state.notifications.filter((n) => n.target === 'admin' && !n.read);
+  const adminUnreadChats = state.supportChats.filter((c) => Boolean(c.unreadForAdmin));
+  const totalAdminBellCount = adminUnreadNotifs.length + adminUnreadChats.length;
 
   // Secret keyboard combination: Ctrl + Alt + A + D (layout-independent via e.code)
   useEffect(() => {
@@ -121,7 +139,7 @@ export default function App() {
   const adminNav = [
     { id: 'products', label: t('adminProducts'), icon: Boxes },
     { id: 'sliders', label: t('adminSliders'), icon: Images },
-    { id: 'orders', label: t('adminOrders'), icon: Package, badge: state.orders.length },
+    { id: 'orders', label: t('adminOrders'), icon: Package, badge: unseenActiveOrdersCount },
     { id: 'analytics', label: t('adminAnalytics'), icon: BarChart3 },
     { id: 'account', label: t('adminAccount'), icon: ShieldCheck },
   ];
@@ -223,6 +241,105 @@ export default function App() {
               </button>
             )}
 
+            {isAdmin && (
+              <div className="notif-bell-wrap">
+                <button
+                  type="button"
+                  className={`icon-btn notif-bell-btn ${totalAdminBellCount > 0 ? 'has-unread' : ''} ${adminNotifOpen ? 'active' : ''}`}
+                  title="Уведомления"
+                  aria-label="Уведомления"
+                  onClick={() => setAdminNotifOpen((v) => !v)}
+                >
+                  <Bell size={17} />
+                  {totalAdminBellCount > 0 && (
+                    <span className="notif-bell-badge">
+                      {totalAdminBellCount > 99 ? '99+' : totalAdminBellCount}
+                    </span>
+                  )}
+                </button>
+
+                {adminNotifOpen && (
+                  <>
+                    <div className="notif-bell-backdrop" onClick={() => setAdminNotifOpen(false)} />
+                    <div className="notif-bell-popover">
+                      <div className="notif-bell-head">
+                        <strong>Уведомления</strong>
+                        {totalAdminBellCount > 0 && (
+                          <button
+                            type="button"
+                            className="notif-mark-read-btn"
+                            onClick={() => markNotificationsRead('admin')}
+                          >
+                            <CheckCheck size={14} />
+                            <span>Прочитано</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="notif-bell-list">
+                        {adminUnreadChats.length === 0 && adminUnreadNotifs.length === 0 ? (
+                          <div className="notif-bell-empty">
+                            <Bell size={22} />
+                            <span>Новых уведомлений нет</span>
+                          </div>
+                        ) : (
+                          <>
+                            {adminUnreadChats.map((chat) => (
+                              <button
+                                key={`chat_${chat.id}`}
+                                type="button"
+                                className="notif-bell-item unread"
+                                onClick={() => {
+                                  setAdminNotifOpen(false);
+                                  setAdminAccountInitialSection('chats');
+                                  setAdminTab('account');
+                                }}
+                              >
+                                <span className="notif-item-icon chat">
+                                  <MessageCircle size={15} />
+                                </span>
+                                <span className="notif-item-body">
+                                  <strong>{chat.userName || 'Сообщение от клиента'}</strong>
+                                  <span>{chat.lastMessage || chat.subject || 'Открыть чат'}</span>
+                                </span>
+                              </button>
+                            ))}
+
+                            {adminUnreadNotifs.slice(0, 12).map((n) => (
+                              <button
+                                key={n.id}
+                                type="button"
+                                className="notif-bell-item unread"
+                                onClick={() => {
+                                  setAdminNotifOpen(false);
+                                  if (n.kind === 'chat') {
+                                    setAdminAccountInitialSection('chats');
+                                    setAdminTab('account');
+                                  } else {
+                                    if (n.refId) markAdminOrderSeen(n.refId);
+                                    setAdminTab('orders');
+                                  }
+                                }}
+                              >
+                                <span className={`notif-item-icon ${n.kind === 'chat' ? 'chat' : 'order'}`}>
+                                  {n.kind === 'chat' ? <MessageCircle size={15} /> : <Package size={15} />}
+                                </span>
+                                <span className="notif-item-body">
+                                  <strong>{n.title}</strong>
+                                  <span>{n.body}</span>
+                                </span>
+                                <span className="notif-item-time">{n.time}</span>
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="topbar-auth-desktop">
               {firebaseUser ? (
                 <button
@@ -296,7 +413,9 @@ export default function App() {
           {isAdmin && adminTab === 'sliders' && <AdminSliders />}
           {isAdmin && adminTab === 'orders' && <AdminOrders />}
           {isAdmin && adminTab === 'analytics' && <AdminAnalytics />}
-          {isAdmin && adminTab === 'account' && <AdminAccount />}
+          {isAdmin && adminTab === 'account' && (
+            <AdminAccount key={adminAccountInitialSection} initialSection={adminAccountInitialSection} />
+          )}
         </main>
       </div>
 
