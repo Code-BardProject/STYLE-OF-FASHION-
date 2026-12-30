@@ -1,0 +1,19 @@
+{
+  "name": "stil-mody-desktop",
+  "version": "11.62.0",
+  "private": true,
+  "description": "Electron-обёртка для сборки стиль-мода.exe и ADMIN-стиль-мода.exe из стиль-мод/dist/",
+  "main": "main.cjs",
+  "scripts": {
+    "start:user": "cross-env APP_MODE=user electron .",
+    "start:admin": "cross-env APP_MODE=admin electron .",
+    "build:win:user": "electron-builder --win portable --config electron-builder.user.yml",
+    "build:win:admin": "electron-builder --win portable --config electron-builder.admin.yml",
+    "build:win:all": "npm run build:win:user && npm run build:win:admin"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}
